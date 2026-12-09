@@ -546,6 +546,26 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 						<button type="button" class="btn btn-sm btn-primary add_top mb-3">
 							<i class="fa fa-plus"></i> Add TOP
 						</button>
+						<div class="row mb-3 ringkasan_top" aria-live="polite">
+							<div class="col-md-4 mb-2 mb-md-0">
+								<div class="border rounded p-2 h-100">
+									<small class="text-muted d-block">Total PO</small>
+									<strong class="total_po_top">0.0000</strong>
+								</div>
+							</div>
+							<div class="col-md-4 mb-2 mb-md-0">
+								<div class="border rounded p-2 h-100">
+									<small class="text-muted d-block">TOP Terisi</small>
+									<strong class="total_terisi_top">0.0000</strong>
+								</div>
+							</div>
+							<div class="col-md-4">
+								<div class="border rounded p-2 h-100 outstanding_top_box">
+									<small class="text-muted d-block">Outstanding</small>
+									<strong class="outstanding_top">0.0000</strong>
+								</div>
+							</div>
+						</div>
 						<table class="table table-bordered">
 							<thead class="bg-blue">
 								<tr>
@@ -645,6 +665,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 											: ['label' => ucwords(str_replace('_', ' ', $status_bayar ?? '')), 'class' => 'bg-secondary'];
 										echo '<span class="badge ' . $badge['class'] . '">' . $badge['label'] . '</span>';
 									} else {
+										echo '<button type="button" class="btn btn-sm btn-outline-success isi_sisa_top" style="margin-right: 8px;" data-top_no="' . $no . '" title="Isi nominal dengan sisa Total PO"><i class="fa fa-calculator"></i></button>';
 										echo '<button type="button" class="btn btn-sm btn-danger del_top" data-top_no="' . $no . '"><i class="fa fa-trash"></i></button>';
 									}
 									echo '</td>';
@@ -769,6 +790,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 
 		TotalSemua()
 		cariTotal()
+		updateRingkasanTop();
 		checkShowTax()
 		$('.select2').select2({
 			width: '100%'
@@ -855,17 +877,9 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 			var delivery_date = $('#delivery_date').val()
 			var currency = $('#select_curr').val()
 
-			var ttl_persen_top = 0;
+			var total_nilai_top = getTotalNilaiTop();
+			var total_acuan_top = roundNilaiTop(getNum(($('#totalinppn').val() || '').split(',').join('')));
 			var detail_lc_all = [];
-			$('.input_progress').each(function() {
-				var progress = $(this).val();
-				if (progress !== '') {
-					progress = progress.split(',').join('');
-					progress = parseFloat(progress);
-
-					ttl_persen_top += progress;
-				}
-			});
 
 
 			var data, xhr;
@@ -887,8 +901,8 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 			} else if (currency == '' || currency == null) {
 				swal("Warning", "Currency cannot be empty.", "error");
 				return false;
-			} else if (ttl_persen_top > 100) {
-				swal("Warning", "Total TOP cannot exceed 100%", "error");
+			} else if (total_nilai_top > total_acuan_top) {
+				swal("Warning", "Total nominal TOP cannot exceed the PO total.", "error");
 				return false;
 			} else {
 				swal({
@@ -1194,6 +1208,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 
 
 					Rows += '<td class="text-center">';
+					Rows += '<button type="button" class="btn btn-sm btn-outline-success isi_sisa_top" style="margin-right: 8px;" data-top_no="' + num_top + '" title="Isi nominal dengan sisa Total PO"><i class="fa fa-calculator"></i></button>';
 					Rows += '<button type="button" class="btn btn-sm btn-danger del_top" data-top_no="' + num_top + '"><i class="fa fa-trash"></i></button>';
 					Rows += '</td>';
 
@@ -1201,6 +1216,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 
 					$('.num_top').val(num_top);
 					$('.list_tbody_top').append(Rows);
+					updateRingkasanTop();
 				},
 				error: function(result) {
 					swal({
@@ -1258,14 +1274,16 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 				progress = parseFloat(progress);
 			}
 
-			// Validasi: progress per baris & total akumulasi tidak boleh > 100%
-			progress = validasiProgressTop(no, progress);
+			// Persentase tetap dibatasi per baris, tetapi batas akumulasi memakai nominal.
+			progress = validasiProgressTop(progress);
 
-			var nilai_top = (total * progress / 100);
+			var nilai_top = validasiNilaiTop(no, (total * progress / 100), total);
+			progress = (total > 0) ? (nilai_top / total * 100) : 0;
 
 			// Gunakan number_format dengan 4 digit
 			$(this).val(number_format(progress, 2));
 			$('.nilai_top_' + no).val(number_format(nilai_top, 4));
+			updateRingkasanTop();
 		});
 
 		$(document).on('change', '.nilai_top', function() {
@@ -1282,23 +1300,32 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 				nilai_top = parseFloat(nilai_top);
 			}
 
+			// Nominal empat desimal adalah nilai utama. Persentase hanya informasi.
+			nilai_top = validasiNilaiTop(no, nilai_top, total);
 			var progress = (total > 0) ? (nilai_top / total * 100) : 0;
-
-			// Validasi: progress per baris & total akumulasi tidak boleh > 100%
-			var progress_valid = validasiProgressTop(no, progress);
-			if (progress_valid !== progress) {
-				progress = progress_valid;
-				nilai_top = (total * progress / 100);
-			}
 
 			$(this).val(number_format(nilai_top, 4));
 			$('.progress_' + no).val(number_format(progress, 2));
+			updateRingkasanTop();
+		});
+
+		$(document).on('click', '.isi_sisa_top', function() {
+			var no = $(this).data('top_no');
+			var totalPo = roundNilaiTop(getNum(($('#totalinppn').val() || '').split(',').join('')));
+			if (totalPo <= 0) {
+				swal("Warning", "Total PO belum tersedia.", "warning");
+				return;
+			}
+
+			var sisaNominal = roundNilaiTop(Math.max(0, totalPo - getTotalNilaiTop(no)));
+			$('.nilai_top_' + no).val(number_format(sisaNominal, 4)).trigger('change');
 		});
 
 		$(document).on('click', '.del_top', function() {
 			var top_no = $(this).data('top_no');
 
 			$('.top_' + top_no).remove();
+			updateRingkasanTop();
 		});
 
 		$('#show_tax').on('change', function() {
@@ -1642,8 +1669,8 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 
 	}
 
-	// Validasi progress Group TOP tidak boleh > 100% (per baris maupun akumulasi seluruh baris)
-	function validasiProgressTop(no, progress) {
+	// Progress adalah informasi dua desimal; nominal empat desimal menjadi dasar batas total TOP.
+	function validasiProgressTop(progress) {
 		if (isNaN(progress) || progress < 0) progress = 0;
 
 		// Batas per baris
@@ -1652,23 +1679,52 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 			return 100;
 		}
 
-		// Total progress baris lain (selain baris yang sedang diubah)
-		var totalLain = 0;
-		$('.input_progress').each(function() {
-			if ($(this).data('no') == no) return; // lewati baris ini
-			var p = getNum(($(this).val() || '').split(',').join(''));
-			totalLain += p;
+		return progress;
+	}
+
+	function roundNilaiTop(nilai) {
+		return Math.round((Number(nilai) + Number.EPSILON) * 10000) / 10000;
+	}
+
+	function getTotalNilaiTop(excludeNo) {
+		var totalNilai = 0;
+		$('.nilai_top').each(function() {
+			if (typeof excludeNo !== 'undefined' && $(this).data('no') == excludeNo) return;
+			totalNilai += getNum(($(this).val() || '').split(',').join(''));
 		});
 
-		var sisa = 100 - totalLain;
-		if (sisa < 0) sisa = 0;
+		return roundNilaiTop(totalNilai);
+	}
 
-		if ((totalLain + progress) > 100) {
-			swal("Warning", "Total progress of all TOP Groups cannot exceed 100%. Remaining available: " + number_format(sisa, 2) + "%.", "warning");
-			return sisa;
+	function updateRingkasanTop() {
+		var totalPo = roundNilaiTop(getNum(($('#totalinppn').val() || '').split(',').join('')));
+		var totalTerisi = getTotalNilaiTop();
+		var outstanding = roundNilaiTop(totalPo - totalTerisi);
+
+		$('.total_po_top').text(number_format(totalPo, 4));
+		$('.total_terisi_top').text(number_format(totalTerisi, 4));
+		$('.outstanding_top')
+			.text(number_format(outstanding, 4))
+			.removeClass('text-primary text-success text-danger')
+			.addClass(outstanding < 0 ? 'text-danger' : (outstanding === 0 ? 'text-success' : 'text-primary'));
+		$('.outstanding_top_box')
+			.removeClass('border-primary border-success border-danger')
+			.addClass(outstanding < 0 ? 'border-danger' : (outstanding === 0 ? 'border-success' : 'border-primary'));
+		$('.isi_sisa_top').prop('disabled', totalPo <= 0);
+	}
+
+	function validasiNilaiTop(no, nilaiTop, totalPo) {
+		nilaiTop = roundNilaiTop(isNaN(nilaiTop) || nilaiTop < 0 ? 0 : nilaiTop);
+		totalPo = roundNilaiTop(totalPo);
+		var totalLain = getTotalNilaiTop(no);
+		var sisaNominal = roundNilaiTop(Math.max(0, totalPo - totalLain));
+
+		if (roundNilaiTop(totalLain + nilaiTop) > totalPo) {
+			swal("Warning", "Total nominal TOP cannot exceed the PO total. Remaining available: " + number_format(sisaNominal, 4) + ".", "warning");
+			return sisaNominal;
 		}
 
-		return progress;
+		return nilaiTop;
 	}
 
 	function HitAmmount(id) {
@@ -1763,6 +1819,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 		// Field hidden yang dibaca backend
 		$("#hargatotal").val(number_format(totalItem, 4));
 		$("#taxtotal").val(number_format(kirim, 2));
+		updateRingkasanTop();
 	}
 
 	// function SumDel() {

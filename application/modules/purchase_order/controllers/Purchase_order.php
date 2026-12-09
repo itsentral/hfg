@@ -1790,6 +1790,49 @@ class Purchase_order extends Admin_Controller
 		$code    = $is_edit ? $post['no_po'] : $this->Pr_model->generate_code($tgl);
 		$no_surat = $is_edit ? $post['no_surat'] : $this->Pr_model->BuatNomor($tgl);
 
+		// Nominal TOP (4 desimal) adalah dasar validasi. Progress hanya informasi 2 desimal,
+		// sehingga tidak boleh dipakai untuk menentukan apakah total TOP melebihi total PO.
+		$total_po_top = round((float) str_replace(',', '', $post['totalinppn'] ?? '0'), 4);
+		$total_nilai_top = 0.0;
+		$top_invalid = false;
+		$num_top_validasi = (int) ($post['num_top'] ?? 0);
+		for ($i = 1; $i <= $num_top_validasi; $i++) {
+			if (!isset($post['group_top_' . $i])) {
+				continue;
+			}
+
+			$nilai_top_raw = str_replace(',', '', $post['nilai_top_' . $i] ?? '0');
+			if (!is_numeric($nilai_top_raw) || (float) $nilai_top_raw < 0) {
+				$top_invalid = true;
+				break;
+			}
+			$total_nilai_top += (float) $nilai_top_raw;
+		}
+
+		// Baris TOP yang sudah diproses pembayaran dibuat disabled di form edit dan tidak terkirim.
+		if ($is_edit) {
+			$locked_top_total = $this->db->select_sum('nilai', 'total_nilai')
+				->from('tr_top_po')
+				->where('no_po', $code)
+				->where('status_bayar IS NOT NULL', null, false)
+				->get()->row();
+			$total_nilai_top += (float) ($locked_top_total->total_nilai ?? 0);
+		}
+
+		$total_nilai_top = round($total_nilai_top, 4);
+		if ($top_invalid || $total_nilai_top > $total_po_top) {
+			$msg = $top_invalid
+				? 'TOP nominal must be a valid non-negative number.'
+				: 'Total TOP nominal cannot exceed the PO total.';
+			$log_payload = [
+				'total_po' => $total_po_top,
+				'total_nilai_top' => $total_nilai_top,
+			];
+			write_log('Purchase Order', ($is_edit ? 'Save Edit PO' : 'Save New PO'), ($is_edit ? 'Save edit PO failed: ' : 'Save new PO failed: ') . $no_surat . ' (' . $msg . ')', $log_payload, null, 0);
+			echo json_encode(['pesan' => $msg, 'status' => 0]);
+			return;
+		}
+
 		$nominal_kurs = isset($post['nominal_kurs']) ? str_replace(',', '', $post['nominal_kurs'] ?? '') : 0;
 		$id_dept = isset($post['dept']) && is_array($post['dept']) ? implode(',', $post['dept'] ?? []) : '';
 
