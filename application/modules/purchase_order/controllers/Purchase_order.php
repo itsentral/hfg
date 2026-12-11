@@ -1779,6 +1779,60 @@ class Purchase_order extends Admin_Controller
 		echo json_encode($status);
 	}
 
+	private function prepare_po_detail_edit($code, $items, $old_details)
+	{
+		$old = array_column($old_details, null, 'id');
+		$seen = [];
+		$sequence = 0;
+		foreach ($old_details as $row) {
+			$sequence = max($sequence, (int) substr((string) $row['id_dt_po'], strlen($code) + 1));
+		}
+		if (!is_array($items) || !$items) {
+			throw new InvalidArgumentException('At least one PO item is required.');
+		}
+		foreach ($items as $item) {
+			$id = $item['id'] ?? '';
+			if ($id === '') continue;
+			if (!is_scalar($id) || !isset($old[$id]) || isset($seen[$id])) {
+				throw new InvalidArgumentException('Invalid or duplicate PO detail ID. Reopen the PO and try again.');
+			}
+			$seen[$id] = true;
+		}
+		if ($old && !$seen) {
+			throw new InvalidArgumentException('Existing PO detail IDs are missing. Reopen the PO and try again.');
+		}
+		$removed = array_diff_key($old, $seen);
+		$protected_changes = $removed;
+		foreach ($items as $item) {
+			$id = $item['id'] ?? '';
+			if ($id !== '' && (string) $old[$id]['idmaterial'] !== (string) $item['idmaterial']) {
+				$protected_changes[$id] = $old[$id];
+			}
+		}
+		if ($protected_changes) {
+			$ids = array_keys($protected_changes);
+			$placeholders = implode(',', array_fill(0, count($ids), '?'));
+			if ($this->db->query(
+				"SELECT id FROM tr_ros_material WHERE id_po_detail IN ($placeholders) LIMIT 1 FOR UPDATE",
+				$ids
+			)->num_rows()) {
+				throw new InvalidArgumentException('A PO item referenced by ROS cannot be removed or replaced with another material.');
+			}
+		}
+		return [$removed, $sequence];
+	}
+
+	private function persist_po_detail($code, array $item, array $data, &$sequence)
+	{
+		if (!empty($item['id'])) {
+			unset($data['id_dt_po']);
+			$this->db->update('dt_trans_po', $data, ['no_po' => $code, 'id' => $item['id']]);
+			return;
+		}
+		$data['id_dt_po'] = $code . '-' . ++$sequence;
+		$this->db->insert('dt_trans_po', $data);
+	}
+
 	public function SaveAll()
 	{
 		$this->auth->restrict($this->addPermission);
@@ -1843,9 +1897,19 @@ class Purchase_order extends Admin_Controller
 		$revisi = 0;
 		$old_po_data = null;
 		$old_details = [];
+		$removed_details = [];
+		$detail_sequence = 0;
 		if ($is_edit) {
-			$old_po_data = $this->db->get_where('tr_purchase_order', ['no_po' => $code])->row_array();
+			$old_po_data = $this->db->query('SELECT * FROM tr_purchase_order WHERE no_po = ? FOR UPDATE', [$code])->row_array();
 			$old_details = $this->db->get_where('dt_trans_po', ['no_po' => $code])->result_array();
+			try {
+				if (!$old_po_data) throw new InvalidArgumentException('PO not found.');
+				[$removed_details, $detail_sequence] = $this->prepare_po_detail_edit($code, $post['dt'] ?? [], $old_details);
+			} catch (InvalidArgumentException $e) {
+				$this->db->trans_rollback();
+				echo json_encode(['status' => 0, 'pesan' => $e->getMessage()]);
+				return;
+			}
 			$revisi = ($old_po_data && isset($old_po_data['revisi'])) ? ((int)$old_po_data['revisi'] + 1) : 1;
 		}
 
@@ -1901,8 +1965,9 @@ class Purchase_order extends Admin_Controller
 
 		if ($is_edit) {
 			$this->db->where('no_po', $code)->update('tr_purchase_order', $data);
-			// Jika edit, bersihkan detail lama untuk re-insert (pola paling aman untuk detail)
-			$this->db->delete('dt_trans_po', ['no_po' => $code]);
+			if ($removed_details) {
+				$this->db->where('no_po', $code)->where_in('id', array_keys($removed_details))->delete('dt_trans_po');
+			}
 		} else {
 			$data['created_on'] = date('Y-m-d H:i:s');
 			$data['created_by'] = $this->auth->user_id();
@@ -1951,7 +2016,7 @@ class Purchase_order extends Admin_Controller
 					'tipe'          => (!empty($used['tipe_pr'])) ? $used['tipe_pr'] : 'pr material'
 				);
 
-				$this->db->insert('dt_trans_po', $dt);
+				$this->persist_po_detail($code, $is_edit ? $used : [], $dt, $detail_sequence);
 
 				// Validasi Qty PR vs PO
 				$q_other = $this->db->query("SELECT SUM(qty) AS other_qty FROM dt_trans_po WHERE idpr = '" . $used['idpr'] . "' AND tipe = '" . $used['tipe_pr'] . "' AND no_po != '$code'")->row();
@@ -2077,7 +2142,7 @@ class Purchase_order extends Admin_Controller
 				$detail_changes = [];
 				$old_by_id = [];
 				foreach ($old_details as $od) {
-					$k = !empty($od['idmaterial']) ? $od['idmaterial'] : (!empty($od['idpr']) ? $od['idpr'] : $od['id_dt_po']);
+					$k = $od['id'];
 					$old_by_id[$k] = $od;
 				}
 
@@ -2096,7 +2161,7 @@ class Purchase_order extends Admin_Controller
 					];
 
 					foreach ($post['dt'] as $used) {
-						$k = !empty($used['idmaterial']) ? $used['idmaterial'] : (!empty($used['idpr']) ? $used['idpr'] : '');
+						$k = $used['id'] ?? '';
 						$item_name = !empty($used['namamaterial']) ? $used['namamaterial'] : (!empty($used['kode_barang']) ? $used['kode_barang'] : 'Item');
 
 						if ($k && isset($old_by_id[$k])) {
@@ -2118,7 +2183,7 @@ class Purchase_order extends Admin_Controller
 									}
 
 									if (!$is_same) {
-										$detail_changes["Item [$item_name] - $lbl"] = [
+										$detail_changes["Item [$item_name #$k] - $lbl"] = [
 											'old' => $val_old,
 											'new' => $val_new
 										];
@@ -2335,6 +2400,16 @@ class Purchase_order extends Admin_Controller
 		$code = $post['no_po'];
 		$no_surat =  $post['no_surat'];
 		$this->db->trans_begin();
+		$old_po = $this->db->query('SELECT * FROM tr_purchase_order WHERE no_po = ? FOR UPDATE', [$code])->row_array();
+		$old_details = $this->db->get_where('dt_trans_po', ['no_po' => $code])->result_array();
+		try {
+			if (!$old_po) throw new InvalidArgumentException('PO not found.');
+			[$removed_details, $detail_sequence] = $this->prepare_po_detail_edit($code, $post['dt'] ?? [], $old_details);
+		} catch (InvalidArgumentException $e) {
+			$this->db->trans_rollback();
+			echo json_encode(['status' => 0, 'pesan' => $e->getMessage()]);
+			return;
+		}
 		$data = [
 			'no_po'				=> $code,
 			'no_surat'			=> $no_surat,
@@ -2358,7 +2433,9 @@ class Purchase_order extends Admin_Controller
 		];
 		//Add Data 
 		$this->db->where('no_po', $code)->update("tr_purchase_order", $data);
-		$this->db->delete('dt_trans_po', array('no_po' => $code));
+		if ($removed_details) {
+			$this->db->where('no_po', $code)->where_in('id', array_keys($removed_details))->delete('dt_trans_po');
+		}
 		$numb1 = 0;
 		foreach ($_POST['dt'] as $used) {
 			$numb1++;
@@ -2383,7 +2460,7 @@ class Purchase_order extends Admin_Controller
 				'jumlahharga'			=> str_replace(",", "", $used['jumlahharga'] ?? ''),
 				'note'					=> $used['note'],
 			);
-			$this->db->insert('dt_trans_po', $dt);
+			$this->persist_po_detail($code, $used, $dt, $detail_sequence);
 		}
 		if ($this->db->trans_status() === FALSE) {
 			$this->db->trans_rollback();
@@ -2392,7 +2469,7 @@ class Purchase_order extends Admin_Controller
 				'code' => $code,
 				'status'	=> 0
 			);
-			write_log('Purchase Order', 'Save Edit PO', 'Save edit PO failed: ' . $code, $data, null, 0);
+			write_log('Purchase Order', 'Save Edit PO', 'Save edit PO failed: ' . $no_surat, ['old' => $old_po, 'new' => array_merge($old_po, $data)], null, 0);
 		} else {
 			$this->db->trans_commit();
 			$status	= array(
@@ -2400,7 +2477,7 @@ class Purchase_order extends Admin_Controller
 				'code' => $code,
 				'status'	=> 1
 			);
-			write_log('Purchase Order', 'Save Edit PO', 'Save edit PO success: ' . $code, $data, null, 1);
+			write_log('Purchase Order', 'Save Edit PO', 'Save edit PO success: ' . $no_surat, ['old' => $old_po, 'new' => array_merge($old_po, $data)], null, 1);
 		}
 
 		echo json_encode($status);
