@@ -977,7 +977,6 @@ class Request_payment extends Admin_Controller
 				];
 				$Harga[] = $nilai_rpc;
 			}
-			$id_detail++;
 		}
 
 		$header['jumlah'] 	= array_sum($Harga ?? []);
