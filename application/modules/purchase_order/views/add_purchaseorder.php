@@ -1,3 +1,4 @@
+<script src="<?= base_url('assets/js/modules/po-total.js') ?>"></script>
 <?php
 $ENABLE_ADD     = has_permission('Purchase_Request.Add');
 $ENABLE_MANAGE  = has_permission('Purchase_Request.Manage');
@@ -408,7 +409,7 @@ if (!empty($results['headerso'])) {
 							<tr>
 								<td class="text-end" colspan="12"><b>Total</b></th>
 								<td colspan="2">
-									<input readonly type="text" class="form-control text-end auto_num_4dec" id="totalinppn" onkeyup required name="totalinppn">
+									<input readonly type="text" class="form-control text-end" id="totalinppn" onkeyup required name="totalinppn">
 								</td>
 							</tr>
 							<tr hidden>
@@ -445,13 +446,13 @@ if (!empty($results['headerso'])) {
 								<td class="text-end" colspan="12"><b>Shipping Cost</b></td>
 								<td colspan="2">
 									<input type="hidden" class="form-control" id="taxtotal" onkeyup required name="taxtotal">
-									<input type="text" class="form-control auto_num text-end" id="kirim" onblur="cariTotal()" required name="kirim">
+									<input type="text" class="form-control text-end" id="kirim" inputmode="decimal" onblur="cariTotal()" required name="kirim">
 								</td>
 							</tr>
 							<tr>
 								<td class="text-end" colspan="12"><b>Total Order</b></td>
 								<td colspan="2">
-									<input readonly type="text" class="form-control text-end auto_num_4dec" id="subtotal" onkeyup required name="subtotal">
+									<input readonly type="text" class="form-control text-end" id="subtotal" onkeyup required name="subtotal">
 								</td>
 							</tr>
 						</tfoot>
@@ -1288,7 +1289,7 @@ if (!empty($results['headerso'])) {
 
 			$("#totalexppn").val(number_format(exppn, 2));
 			$("#ppn").val(number_format(ppn, 2));
-			$("#subtotal").val(number_format(subtotal, 4));
+			$("#subtotal").val(number_format(roundUpPoTotal(subtotal), 2));
 
 			cariTotal()
 		});
@@ -1325,7 +1326,7 @@ if (!empty($results['headerso'])) {
 					Rows += '</td>';
 
 					Rows += '<td class="text-right">';
-					Rows += '<input type="text" class="form-control form-control-sm nilai_top nilai_top_' + num_top + ' auto_num_4dec" name="nilai_top_' + num_top + '" data-no="' + num_top + '">';
+					Rows += '<input type="text" class="form-control form-control-sm nilai_top nilai_top_' + num_top + '" name="nilai_top_' + num_top + '" data-no="' + num_top + '">';
 					Rows += '</td>';
 
 					Rows += '<td class="">';
@@ -1422,7 +1423,7 @@ if (!empty($results['headerso'])) {
 			progress = (total > 0) ? (nilai_top / total * 100) : 0;
 
 			$(this).val(number_format(progress, 2));
-			$('.nilai_top_' + no).val(number_format(nilai_top, 4));
+			$('.nilai_top_' + no).val(number_format(nilai_top, 2));
 			updateRingkasanTop();
 		});
 
@@ -1440,11 +1441,11 @@ if (!empty($results['headerso'])) {
 				nilai_top = parseFloat(nilai_top);
 			}
 
-			// Nominal empat desimal adalah nilai utama. Persentase hanya informasi.
+			// Nominal TOP adalah nilai utama. Persentase hanya informasi.
 			nilai_top = validasiNilaiTop(no, nilai_top, total);
 			var progress = (total > 0) ? (nilai_top / total * 100) : 0;
 
-			$(this).val(number_format(nilai_top, 4));
+			$(this).val(number_format(nilai_top, 2));
 			$('.progress_' + no).val(number_format(progress, 2));
 			updateRingkasanTop();
 		});
@@ -1457,8 +1458,8 @@ if (!empty($results['headerso'])) {
 				return;
 			}
 
-			var sisaNominal = roundNilaiTop(Math.max(0, totalPo - getTotalNilaiTop(no)));
-			$('.nilai_top_' + no).val(number_format(sisaNominal, 4)).trigger('change');
+			var sisaNominal = Math.floor(Math.round(roundNilaiTop(Math.max(0, totalPo - getTotalNilaiTop(no))) * 10000) / 100) / 100;
+			$('.nilai_top_' + no).val(number_format(sisaNominal, 2)).trigger('change');
 		});
 
 		$(document).on('click', '.del_top', function() {
@@ -1956,10 +1957,10 @@ if (!empty($results['headerso'])) {
 		var totalTerisi = getTotalNilaiTop();
 		var outstanding = roundNilaiTop(totalPo - totalTerisi);
 
-		$('.total_po_top').text(number_format(totalPo, 4));
-		$('.total_terisi_top').text(number_format(totalTerisi, 4));
+		$('.total_po_top').text(number_format(totalPo, 2));
+		$('.total_terisi_top').text(number_format(totalTerisi, 2));
 		$('.outstanding_top')
-			.text(number_format(outstanding, 4))
+			.text(number_format(outstanding, 2))
 			.removeClass('text-primary text-success text-danger')
 			.addClass(outstanding < 0 ? 'text-danger' : (outstanding === 0 ? 'text-success' : 'text-primary'));
 		$('.outstanding_top_box')
@@ -1969,13 +1970,13 @@ if (!empty($results['headerso'])) {
 	}
 
 	function validasiNilaiTop(no, nilaiTop, totalPo) {
-		nilaiTop = roundNilaiTop(isNaN(nilaiTop) || nilaiTop < 0 ? 0 : nilaiTop);
+		nilaiTop = Math.round(roundNilaiTop(isNaN(nilaiTop) || nilaiTop < 0 ? 0 : nilaiTop) * 10000 / 100) / 100;
 		totalPo = roundNilaiTop(totalPo);
 		var totalLain = getTotalNilaiTop(no);
-		var sisaNominal = roundNilaiTop(Math.max(0, totalPo - totalLain));
+		var sisaNominal = Math.floor(Math.round(roundNilaiTop(Math.max(0, totalPo - totalLain)) * 10000) / 100) / 100;
 
 		if (roundNilaiTop(totalLain + nilaiTop) > totalPo) {
-			swal("Warning", "Total nominal TOP cannot exceed the PO total. Remaining available: " + number_format(sisaNominal, 4) + ".", "warning");
+			swal("Warning", "Total nominal TOP cannot exceed the PO total. Remaining available: " + number_format(sisaNominal, 2) + ".", "warning");
 			return sisaNominal;
 		}
 
@@ -2050,7 +2051,8 @@ if (!empty($results['headerso'])) {
 		});
 
 		var diskonKhusus = getNum($("#diskonkhusus").val().split(",").join(""));
-		var kirim = getNum($("#kirim").val().split(",").join(""));
+		var kirim = roundUpPoTotal(getNum($("#kirim").val().split(",").join("")));
+		$("#kirim").val(number_format(kirim, 2));
 
 		// 2. Total (sebelum pajak & ongkir) = total item - diskon khusus
 		var baseSetelahDiskon = Math.max(0, totalItem - diskonKhusus);
@@ -2071,14 +2073,14 @@ if (!empty($results['headerso'])) {
 		var grandtotal = totalPlusPajak + kirim;
 
 		// 4. Tulis ke footer
-		$("#totalinppn").val(number_format(totalItem, 4));
+		$("#totalinppn").val(number_format(roundUpPoTotal(totalItem), 2));
 		$("#totalexppn").val(number_format(baseSetelahDiskon, 4));
 		$("#dpp").val(number_format(dpp, 2));
 		$("#ppn").val(number_format(ppn, 2));
-		$("#subtotal").val(number_format(grandtotal, 4));
+		$("#subtotal").val(number_format(roundUpPoTotal(grandtotal), 2));
 
 		// Field hidden yang dibaca backend
-		$("#hargatotal").val(number_format(totalItem, 4));
+		$("#hargatotal").val(number_format(roundUpPoTotal(totalItem), 2));
 		$("#taxtotal").val(number_format(kirim, 2));
 		updateRingkasanTop();
 	}
@@ -2105,10 +2107,10 @@ if (!empty($results['headerso'])) {
 			SUM_JMX += Number($(this).val().split(",").join(""));
 		});
 
-		$("#hargatotal").val(number_format(SUM_JMX, 2));
+		$("#hargatotal").val(number_format(roundUpPoTotal(SUM_JMX), 2));
 		$("#diskontotal").val(number_format(SUM_DIS, 2));
-		$("#taxtotal").val(number_format(SUM_PJK, 2));
-		$("#subtotal").val(number_format(SUM_JML, 4));
+		$("#taxtotal").val(number_format(roundUpPoTotal(SUM_PJK), 2));
+		$("#subtotal").val(number_format(roundUpPoTotal(SUM_JML), 2));
 
 		// Hitung ulang footer dengan rumus pajak yang benar setelah baris dihapus.
 		cariTotal();
@@ -2136,11 +2138,11 @@ if (!empty($results['headerso'])) {
 			SUM_JMX += Number($(this).val().split(",").join(""));
 		});
 
-		$("#hargatotal").val(number_format(SUM_JMX, 2));
-		$("#totalinppn").val(number_format(SUM_JMX, 4));
+		$("#hargatotal").val(number_format(roundUpPoTotal(SUM_JMX), 2));
+		$("#totalinppn").val(number_format(roundUpPoTotal(SUM_JMX), 2));
 		$("#diskontotal").val(number_format(SUM_DIS, 2));
-		$("#taxtotal").val(number_format(SUM_PJK, 2));
-		$("#subtotal").val(number_format(SUM_JMX, 4));
+		$("#taxtotal").val(number_format(roundUpPoTotal(SUM_PJK), 2));
+		$("#subtotal").val(number_format(roundUpPoTotal(SUM_JMX), 2));
 
 		// Hitung ulang footer (DPP/PPN/Subtotal) dengan rumus pajak yang benar.
 		// cariTotal() adalah satu-satunya sumber kebenaran total footer.

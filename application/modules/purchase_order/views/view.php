@@ -1,3 +1,4 @@
+<script src="<?= base_url('assets/js/modules/po-total.js') ?>"></script>
 <?php
 $ENABLE_ADD     = has_permission('Purchase_Request.Add');
 $ENABLE_MANAGE  = has_permission('Purchase_Request.Manage');
@@ -388,7 +389,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 							<tr>
 								<td class="text-end" colspan="11"><b>Total</b></th>
 								<td colspan="2">
-									<input readonly type="text" class="form-control auto_num_4dec text-end" id="totalinppn" value="<?= number_format((float) $results['get_po']->total_include_ppn, 4, '.', ',') ?>" onkeyup required name="totalinppn">
+									<input readonly type="text" class="form-control text-end" id="totalinppn" value="<?= number_format(round_up_po_total($results['get_po']->total_include_ppn), 2, '.', ',') ?>" onkeyup required name="totalinppn">
 								</td>
 							</tr>
 							<tr hidden>
@@ -419,13 +420,13 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 								<td class="text-end" colspan="11"><b>Shipping Cost</b></td>
 								<td colspan="2">
 									<input type="hidden" class="form-control" id="taxtotal" onkeyup required name="taxtotal">
-									<input type="text" class="form-control auto_num text-end" id="kirim" value="<?= $results['get_po']->taxtotal ?>" onblur="cariTotal()" required name="kirim">
+									<input type="text" class="form-control text-end" id="kirim" value="<?= number_format(round_up_po_total($results['get_po']->taxtotal), 2) ?>" onblur="cariTotal()" required name="kirim">
 								</td>
 							</tr>
 							<tr>
 								<td class="text-end" colspan="11"><b>Total Order</b></td>
 								<td colspan="2">
-									<input readonly type="text" class="form-control text-end auto_num_4dec" id="subtotal" value="<?= number_format((float) $results['get_po']->subtotal, 4, '.', ',') ?>" onkeyup required name="subtotal">
+									<input readonly type="text" class="form-control text-end" id="subtotal" value="<?= number_format(round_up_po_total($results['get_po']->subtotal), 2, '.', ',') ?>" onkeyup required name="subtotal">
 								</td>
 							</tr>
 						</tfoot>
@@ -596,7 +597,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 									echo '</td>';
 
 									echo '<td class="text-right">';
-									echo '<input type="text" class="form-control form-control-sm nilai_top nilai_top_' . $no . ' auto_num_4dec" name="nilai_top_' . $no . '" data-no="' . $no . '" value="' . number_format((float) $item_top->nilai, 4, '.', ',') . '"' . $disabled_attr . '>';
+									echo '<input type="text" class="form-control form-control-sm nilai_top nilai_top_' . $no . '" name="nilai_top_' . $no . '" data-no="' . $no . '" value="' . number_format((float) $item_top->nilai, 2, '.', ',') . '"' . $disabled_attr . '>';
 									echo '</td>';
 
 									echo '<td>';
@@ -1130,11 +1131,9 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 			var exppn = selisih / 1.11
 			var dpp = (exppn) * 11 / 12
 			var ppn = 12 / 100 * (dpp)
-			var subtotal = exppn + ppn
 
 			$("#totalexppn").val(number_format(exppn, 2));
 			$("#ppn").val(number_format(ppn, 2));
-			$("#subtotal").val(number_format(subtotal, 4));
 
 			cariTotal()
 		});
@@ -1171,7 +1170,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 					Rows += '</td>';
 
 					Rows += '<td class="text-right">';
-					Rows += '<input type="text" class="form-control form-control-sm nilai_top nilai_top_' + num_top + ' auto_num_4dec" name="nilai_top_' + num_top + '" data-no="' + num_top + '">';
+					Rows += '<input type="text" class="form-control form-control-sm nilai_top nilai_top_' + num_top + '" name="nilai_top_' + num_top + '" data-no="' + num_top + '">';
 					Rows += '</td>';
 
 					Rows += '<td class="">';
@@ -1264,9 +1263,9 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 
 			var nilai_top = (total * progress / 100);
 
-			// Gunakan number_format dengan 4 digit
+			// Format persentase dan nominal dengan dua desimal
 			$(this).val(number_format(progress, 2));
-			$('.nilai_top_' + no).val(number_format(nilai_top, 4));
+			$('.nilai_top_' + no).val(number_format(nilai_top, 2));
 		});
 
 		$(document).on('change', '.nilai_top', function() {
@@ -1292,7 +1291,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 				nilai_top = (total * progress / 100);
 			}
 
-			$(this).val(number_format(nilai_top, 4));
+			$(this).val(number_format(nilai_top, 2));
 			$('.progress_' + no).val(number_format(progress, 2));
 		});
 
@@ -1752,14 +1751,12 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 		}
 
 		// 3. Total Order = (base + ppn) + biaya kirim
-		var grandtotal = totalPlusPajak + kirim;
 
 		// 4. Tulis ke footer
-		$("#totalinppn").val(number_format(totalItem, 4));
+		$("#totalinppn").val(number_format(roundUpPoTotal(totalItem), 2));
 		$("#totalexppn").val(number_format(baseSetelahDiskon, 4));
 		$("#dpp").val(number_format(dpp, 2));
 		$("#ppn").val(number_format(ppn, 2));
-		$("#subtotal").val(number_format(grandtotal, 4));
 
 		// Field hidden yang dibaca backend
 		$("#hargatotal").val(number_format(totalItem, 4));
@@ -1841,7 +1838,6 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 		$("#hargatotal").val(number_format(SUM_JMX, 2));
 		$("#diskontotal").val(number_format(SUM_DIS, 2));
 		$("#taxtotal").val(number_format(SUM_PJK, 2));
-		$("#subtotal").val(number_format((SUM_JMX - totaldisc + totalppn + biaya_kirim), 4));
 
 	}
 

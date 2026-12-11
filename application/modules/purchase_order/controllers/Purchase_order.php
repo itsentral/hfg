@@ -22,6 +22,7 @@ class Purchase_order extends Admin_Controller
 	public function __construct()
 	{
 		parent::__construct();
+		$this->load->helper('po_total');
 		$this->load->library(array('upload', 'Image_lib'));
 		$this->load->model(array(
 			'Purchase_order/Pr_model',
@@ -368,7 +369,7 @@ class Purchase_order extends Admin_Controller
 		];
 		$this->template->set('results', $data);
 		$this->template->title('Purchase Order');
-		$this->template->render('View');
+		$this->template->render('view');
 	}
 	public function add_pr()
 	{
@@ -1123,7 +1124,7 @@ class Purchase_order extends Admin_Controller
 	{
 		$hargatotal = str_replace(',', '', $_GET['hargatotal'] ?? '');
 		$jumlahharga = str_replace(',', '', $_GET['jumlahharga'] ?? '');
-		$isi = number_format($hargatotal + $jumlahharga);
+		$isi = number_format(round_up_po_total($hargatotal + $jumlahharga), 2);
 		echo "<input readonly type='text' value='" . $isi . "' class='form-control' id='hargatotal'  onkeyup required name='hargatotal' >";
 	}
 	function CariTDiskon()
@@ -1141,7 +1142,7 @@ class Purchase_order extends Admin_Controller
 		$pajak = (float) str_replace(',', '', $_GET['pajak'] ?? '') / 100;
 		$jumlahharga = str_replace(',', '', $_GET['jumlahharga'] ?? '');
 		$val1 = $jumlahharga * $pajak;
-		$isi = number_format($val1 + $taxtotal);
+		$isi = number_format(round_up_po_total($val1 + $taxtotal), 2);
 		echo "<input readonly type='text' value='" . $isi . "' class='form-control' id='taxtotal'  onkeyup required name='taxtotal' >";
 	}
 	function CariTSum()
@@ -1157,14 +1158,14 @@ class Purchase_order extends Admin_Controller
 		$isi2 = $val2 + $diskontotal;
 		$hargatotal = str_replace(',', '', $_GET['hargatotal'] ?? '');
 		$isi3 = $hargatotal + $jumlahharga;
-		$isi = number_format($isi1 - $isi2 + $isi3);
+		$isi = number_format(round_up_po_total($isi1 - $isi2 + $isi3), 2);
 		echo "<input readonly type='text' value='" . $isi . "' class='form-control' id='subtotal'  onkeyup required name='subtotal' >";
 	}
 	function CariMinHarga()
 	{
 		$hargatotal = str_replace(',', '', $_GET['hargatotal'] ?? '');
 		$jumlahharga = str_replace(',', '', $_GET['jumlahharga'] ?? '');
-		$isi = number_format($hargatotal - $jumlahharga);
+		$isi = number_format(round_up_po_total($hargatotal - $jumlahharga), 2);
 		echo "<input readonly type='text' value='" . $isi . "' class='form-control' id='hargatotal'  onkeyup required name='hargatotal' >";
 	}
 	function CariMinDiskon()
@@ -1182,7 +1183,7 @@ class Purchase_order extends Admin_Controller
 		$pajak = (float) str_replace(',', '', $_GET['pajak'] ?? '') / 100;
 		$jumlahharga = str_replace(',', '', $_GET['jumlahharga'] ?? '');
 		$val1 = $jumlahharga * $pajak;
-		$isi = number_format($taxtotal - $val1);
+		$isi = number_format(round_up_po_total($taxtotal - $val1), 2);
 		echo "<input readonly type='text' value='" . $isi . "' class='form-control' id='taxtotal'  onkeyup required name='taxtotal' >";
 	}
 	function CariMinSum()
@@ -1198,7 +1199,7 @@ class Purchase_order extends Admin_Controller
 		$isi2 = $val2 - $diskontotal;
 		$hargatotal = str_replace(',', '', $_GET['hargatotal'] ?? '');
 		$isi3 = $hargatotal - $jumlahharga;
-		$isi = number_format($isi1 - $isi2 + $isi3);
+		$isi = number_format(round_up_po_total($isi1 - $isi2 + $isi3), 2);
 		echo "<input readonly type='text' value='" . $isi . "' class='form-control' id='subtotal'  onkeyup required name='subtotal' >";
 	}
 	function HitungTwight()
@@ -1493,13 +1494,13 @@ class Purchase_order extends Admin_Controller
 				'note'				=> $post['note_ket'],
 				'no_pr'				=> $post['no_pr'],
 				'matauang'			=> $post['matauang'],
-				'total_include_ppn'	=> str_replace(',', '', $post['totalinppn'] ?? ''),
+				'total_include_ppn'	=> number_format(round_up_po_total($post['totalinppn'] ?? ''), 2, '.', ''),
 				'total_exclude_ppn'	=> str_replace(',', '', $post['totalexppn'] ?? ''),
 				'diskon_khusus'		=> str_replace(',', '', $post['diskonkhusus'] ?? ''),
-				'hargatotal'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
+				'hargatotal'		=> number_format(round_up_po_total($post['hargatotal'] ?? ''), 2, '.', ''),
 				'diskontotal'		=> str_replace(',', '', $post['diskontotal'] ?? ''),
-				'taxtotal'			=> str_replace(',', '', $post['kirim'] ?? ''),
-				'subtotal'			=> str_replace(',', '', $post['subtotal'] ?? ''),
+				'taxtotal'			=> number_format(round_up_po_total($post['kirim'] ?? ''), 2, '.', ''),
+				'subtotal'			=> number_format(round_up_po_total($post['subtotal'] ?? ''), 2, '.', ''),
 				'total_ppn'			=> str_replace(',', '', $post['ppn'] ?? ''),
 				'total_barang'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
 				'status'			=> '1',
@@ -1528,13 +1529,13 @@ class Purchase_order extends Admin_Controller
 				'note'				=> $post['note_ket'],
 				'no_pr'				=> $post['no_pr'],
 				'matauang'			=> $post['matauang'],
-				'total_include_ppn'	=> str_replace(',', '', $post['totalinppn'] ?? ''),
+				'total_include_ppn'	=> number_format(round_up_po_total($post['totalinppn'] ?? ''), 2, '.', ''),
 				'total_exclude_ppn'	=> str_replace(',', '', $post['totalexppn'] ?? ''),
 				'diskon_khusus'		=> str_replace(',', '', $post['diskonkhusus'] ?? ''),
-				'hargatotal'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
+				'hargatotal'		=> number_format(round_up_po_total($post['hargatotal'] ?? ''), 2, '.', ''),
 				'diskontotal'		=> str_replace(',', '', $post['diskontotal'] ?? ''),
-				'taxtotal'			=> str_replace(',', '', $post['kirim'] ?? ''),
-				'subtotal'			=> str_replace(',', '', $post['subtotal'] ?? ''),
+				'taxtotal'			=> number_format(round_up_po_total($post['kirim'] ?? ''), 2, '.', ''),
+				'subtotal'			=> number_format(round_up_po_total($post['subtotal'] ?? ''), 2, '.', ''),
 				'total_ppn'			=> str_replace(',', '', $post['ppn'] ?? ''),
 				'total_barang'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
 				'status'			=> '1',
@@ -1563,12 +1564,12 @@ class Purchase_order extends Admin_Controller
 				// 'note'				=> $post['note_ket'],
 				'no_pr'				=> $post['no_pr'],
 				'matauang'			=> $post['matauang'],
-				'total_include_ppn'	=> str_replace(',', '', $post['totalinppn'] ?? ''),
+				'total_include_ppn'	=> number_format(round_up_po_total($post['totalinppn'] ?? ''), 2, '.', ''),
 				'total_exclude_ppn'	=> str_replace(',', '', $post['totalexppn'] ?? ''),
 				'diskon_khusus'		=> str_replace(',', '', $post['diskonkhusus'] ?? ''),
 				'diskontotal'		=> str_replace(',', '', $post['diskontotal'] ?? ''),
-				'taxtotal'			=> str_replace(',', '', $post['kirim'] ?? ''),
-				'subtotal'			=> str_replace(',', '', $post['subtotal'] ?? ''),
+				'taxtotal'			=> number_format(round_up_po_total($post['kirim'] ?? ''), 2, '.', ''),
+				'subtotal'			=> number_format(round_up_po_total($post['subtotal'] ?? ''), 2, '.', ''),
 				'total_ppn'			=> str_replace(',', '', $post['ppn'] ?? ''),
 				'total_barang'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
 				'status'			=> '1',
@@ -1868,13 +1869,13 @@ class Purchase_order extends Admin_Controller
 			'cif'               => $post['cif'],
 			'no_pr'             => $post['no_pr'],
 			'matauang'          => $post['matauang'],
-			'total_include_ppn' => str_replace(',', '', $post['subtotal'] ?? ''),
+			'total_include_ppn' => number_format(round_up_po_total($post['totalinppn'] ?? $post['hargatotal'] ?? ''), 2, '.', ''),
 			'total_exclude_ppn' => str_replace(',', '', $post['totalinppn'] ?? ''),
 			'diskon_khusus'     => str_replace(',', '', $post['diskonkhusus'] ?? ''),
-			'hargatotal'        => str_replace(',', '', $post['hargatotal'] ?? ''),
+			'hargatotal'        => number_format(round_up_po_total($post['hargatotal'] ?? ''), 2, '.', ''),
 			'diskontotal'       => str_replace(',', '', $post['diskontotal'] ?? ''),
-			'taxtotal'          => str_replace(',', '', $post['kirim'] ?? ''),
-			'subtotal'          => str_replace(',', '', $post['subtotal'] ?? ''),
+			'taxtotal'          => number_format(round_up_po_total($post['kirim'] ?? ''), 2, '.', ''),
+			'subtotal'          => number_format(round_up_po_total($post['subtotal'] ?? ''), 2, '.', ''),
 			'total_ppn'         => str_replace(',', '', $post['ppn'] ?? ''),
 			'total_barang'      => str_replace(',', '', $post['hargatotal'] ?? ''),
 			'status'            => '1',
@@ -2171,13 +2172,13 @@ class Purchase_order extends Admin_Controller
 			// 'note'				=> $post['note_ket'],
 			'no_pr'				=> $post['no_pr'],
 			'matauang'			=> $post['matauang'],
-			'total_include_ppn'	=> str_replace(',', '', $post['totalinppn'] ?? ''),
+			'total_include_ppn'	=> number_format(round_up_po_total($post['totalinppn'] ?? ''), 2, '.', ''),
 			'total_exclude_ppn'	=> str_replace(',', '', $post['totalexppn'] ?? ''),
 			'diskon_khusus'		=> str_replace(',', '', $post['diskonkhusus'] ?? ''),
-			'hargatotal'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
+			'hargatotal'		=> number_format(round_up_po_total($post['hargatotal'] ?? ''), 2, '.', ''),
 			'diskontotal'		=> str_replace(',', '', $post['diskontotal'] ?? ''),
-			'taxtotal'			=> str_replace(',', '', $post['kirim'] ?? ''),
-			'subtotal'			=> str_replace(',', '', $post['subtotal'] ?? ''),
+			'taxtotal'			=> number_format(round_up_po_total($post['kirim'] ?? ''), 2, '.', ''),
+			'subtotal'			=> number_format(round_up_po_total($post['subtotal'] ?? ''), 2, '.', ''),
 			'total_ppn'			=> str_replace(',', '', $post['ppn'] ?? ''),
 			'total_barang'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
 			'status'			=> '1',
@@ -2347,10 +2348,10 @@ class Purchase_order extends Admin_Controller
 			'note'				=> $post['note_ket'],
 			'no_pr'				=> $post['no_pr'],
 			'matauang'			=> $post['matauang'],
-			'hargatotal'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
+			'hargatotal'		=> number_format(round_up_po_total($post['hargatotal'] ?? ''), 2, '.', ''),
 			'diskontotal'		=> str_replace(',', '', $post['diskontotal'] ?? ''),
-			'taxtotal'			=> str_replace(',', '', $post['taxtotal'] ?? ''),
-			'subtotal'			=> str_replace(',', '', $post['subtotal'] ?? ''),
+			'taxtotal'			=> number_format(round_up_po_total($post['taxtotal'] ?? ''), 2, '.', ''),
+			'subtotal'			=> number_format(round_up_po_total($post['subtotal'] ?? ''), 2, '.', ''),
 			'status'			=> '1',
 			'created_on'		=> date('Y-m-d H:i:s'),
 			'created_by'		=> $this->auth->user_id()
