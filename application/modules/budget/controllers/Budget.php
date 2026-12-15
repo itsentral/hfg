@@ -140,9 +140,8 @@ class Budget extends Admin_Controller
             echo json_encode($Arr_Kembali);
         } else {
             $header     = $this->db->query("SELECT * FROM asset_planning WHERE code_plan='" . $this->db->escape_str($id) . "'")->result();
-            $db2 = $this->load->database('accounting', TRUE);
-            $datacoa    = $db2->query("SELECT no_perkiraan, nama FROM coa_master WHERE level='5' ORDER BY no_perkiraan ASC")->result_array();
-            $penyusutan = $db2->query("SELECT no_perkiraan as coa, nama as keterangan FROM coa_master WHERE level='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
+            $datacoa    = $this->db->query("SELECT no_perkiraan, nama FROM acc_master_coa WHERE level='5' ORDER BY no_perkiraan ASC")->result_array();
+            $penyusutan = $this->db->query("SELECT no_perkiraan as coa, nama as keterangan FROM acc_master_coa WHERE level='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
             $list_dept  = $this->db->get('department')->result_array();
             $list_cost  = $this->db->get_where('costcenter', array('deleted' => 'N'))->result_array();
 
@@ -166,13 +165,12 @@ class Budget extends Admin_Controller
     public function view_asset()
     {
         $id     = $this->uri->segment(3);
-        $db2    = $this->load->database('accounting', TRUE);
         $header = $this->db->query("
             SELECT a.*, b.nm_dept, c.nm_costcenter, d.nama as nama_coa
             FROM asset_planning a
             LEFT JOIN department b ON a.id_dept = b.id
             LEFT JOIN costcenter c ON a.id_costcenter = c.id_costcenter
-            LEFT JOIN " . $db2->database . ".coa_master d ON a.coa = d.no_perkiraan
+            LEFT JOIN acc_master_coa d ON a.coa = d.no_perkiraan
             WHERE a.code_plan='" . $this->db->escape_str($id) . "'
         ")->result();
 
@@ -243,9 +241,8 @@ class Budget extends Admin_Controller
             echo json_encode($Arr_Kembali);
         } else {
             $header     = $this->db->query("SELECT * FROM asset_planning WHERE code_plan='" . $this->db->escape_str($id) . "'")->result();
-            $db2 = $this->load->database('accounting', TRUE);
-            $datacoa    = $db2->query("SELECT no_perkiraan, nama FROM coa_master WHERE level='5' ORDER BY no_perkiraan ASC")->result_array();
-            $penyusutan = $db2->query("SELECT no_perkiraan as coa, nama as keterangan FROM coa_master WHERE level='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
+            $datacoa    = $this->db->query("SELECT no_perkiraan, nama FROM acc_master_coa WHERE level='5' ORDER BY no_perkiraan ASC")->result_array();
+            $penyusutan = $this->db->query("SELECT no_perkiraan as coa, nama as keterangan FROM acc_master_coa WHERE level='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
             $list_dept  = $this->db->get('department')->result_array();
             $list_cost  = $this->db->get_where('costcenter', array('deleted' => 'N'))->result_array();
 

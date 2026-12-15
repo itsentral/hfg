@@ -603,6 +603,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 									echo '<tr class="top_' . $no . $tr_lock_class . '">';
 
 									echo '<td>';
+									echo '<input type="hidden" name="top_id_' . $no . '" value="' . (int) $item_top->id . '">';
 									echo '<select name="group_top_' . $no . '" class="form-control form-control-sm"' . $disabled_attr . '>';
 									foreach ($results['list_group_top'] as $item_group_top) {
 										$selected = '';
@@ -808,7 +809,7 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 		});
 
 		// Kunci baris Group TOP yang sudah punya status_bayar (autoNumeric bisa mengabaikan atribut disabled dari HTML)
-		$('tr.top-locked').find('input, select, textarea').prop('disabled', true).prop('readonly', true);
+		$('tr.top-locked').find('input, select, textarea').not('[name^=top_id_]').prop('disabled', true).prop('readonly', true);
 
 		var max_fields2 = 10; //maximum input boxes allowed
 		var wrapper2 = $(".input_fields_wrap2"); //Fields wrapper
@@ -927,8 +928,9 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 								var row = $(this);
 								var lcData = row.attr('data-lc_detail');
 
-								if (lcData) {
-									formData.append('detail_lc[' + (index + 1) + ']', lcData);
+								var term = row.find('select[name^=group_top_]:enabled').attr('name');
+								if (lcData && term) {
+									formData.append('detail_lc[' + term.substring('group_top_'.length) + ']', lcData);
 								}
 							});
 							var baseurl = siteurl + 'purchase_order/SaveAll';
@@ -1329,6 +1331,8 @@ $ENABLE_DELETE  = has_permission('Purchase_Request.Delete');
 		$(document).on('click', '.del_top', function() {
 			var top_no = $(this).data('top_no');
 
+			var id = $('input[name="top_id_' + top_no + '"]').val();
+			if (id) $('<input>', {type: 'hidden', name: 'removed_top[]', value: id}).appendTo('#data-form');
 			$('.top_' + top_no).remove();
 			updateRingkasanTop();
 		});

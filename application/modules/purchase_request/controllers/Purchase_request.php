@@ -315,7 +315,7 @@ class Purchase_request extends Admin_Controller
 		$data_Group	= $this->db->get('groups')->result();
 		$header 	= $this->db->query("SELECT a.*, b.nm_lengkap as nm_user FROM rutin_non_planning_header a LEFT JOIN users b ON b.id_user = a.created_by WHERE a.no_pr = '" . $id . "' ")->result();
 		$detail 	= $this->db->query("SELECT * FROM rutin_non_planning_detail WHERE no_pr = '" . $id . "' ")->result_array();
-		$datacoa 	= $this->db->query("SELECT a.coa,b.nama FROM coa_category a join " . DBACC . ".coa_master b on a.coa=b.no_perkiraan WHERE a.tipe='NONRUTIN' order by a.coa")->result_array();
+		$datacoa 	= $this->db->query("SELECT a.coa,b.nama FROM coa_category a join acc_master_coa b on a.coa=b.no_perkiraan WHERE a.tipe='NONRUTIN' order by a.coa")->result_array();
 		$satuan		= $this->db->get_where('ms_satuan', array('deleted' => 'N'))->result_array();
 		$tanda 		= (!empty($header)) ? 'Edit' : 'Add';
 		// if (!empty($approve)) {

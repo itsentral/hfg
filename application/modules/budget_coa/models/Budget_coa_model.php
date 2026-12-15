@@ -78,7 +78,7 @@ class Budget_coa_model extends BF_Model
 			$this->db->from($this->table_name . ' a');
 		}
 		//		$this->db->join('ms_coa_category c','a.coa=c.coa','right');
-		$this->db->join(DBACC . '.coa_master b', 'a.coa=b.no_perkiraan', 'right');
+		$this->db->join('acc_master_coa b', 'a.coa=b.no_perkiraan', 'right');
 		$this->db->join('ms_department c', 'a.divisi=c.id', 'left');
 		if ($query != '') $this->db->where($query);
 		$this->db->where("b.level='5'");
@@ -95,7 +95,7 @@ class Budget_coa_model extends BF_Model
 	{
 		$aMenu		= array();
 		$this->db->select("a.no_perkiraan as coa, a.nama, a.no_perkiraan, a.nama as nama_perkiraan");
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		// $this->db->where('a.level', $level);
 		if ($query != '') $this->db->where($query);
 		$this->db->order_by('a.no_perkiraan', 'asc');
@@ -112,7 +112,7 @@ class Budget_coa_model extends BF_Model
 		$aMenu		= array();
 		$this->db->select("a.coa, a.nama, b.no_perkiraan, b.nama as nama_perkiraan");
 		$this->db->from('ms_coa_category a');
-		$this->db->join(DBACC . '.coa_master b', 'a.coa=b.no_perkiraan');
+		$this->db->join('acc_master_coa b', 'a.coa=b.no_perkiraan');
 		$this->db->where('a.tipe', $tipe);
 		if ($coa != '') {
 			$this->db->where('a.coa', $coa);
@@ -144,7 +144,7 @@ class Budget_coa_model extends BF_Model
 	{
 		$this->db->select('a.*, b.no_perkiraan , b.nama as nama_perkiraan, c.nama as nm_dept');
 		$this->db->from($this->table_name . ' a');
-		$this->db->join(DBACC . '.coa_master b', 'a.coa=b.no_perkiraan');
+		$this->db->join('acc_master_coa b', 'a.coa=b.no_perkiraan');
 		$this->db->join('ms_department c', 'a.divisi=c.id', 'left');
 		$this->db->where($where);
 		$this->db->order_by('b.no_perkiraan', 'asc');

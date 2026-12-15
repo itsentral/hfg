@@ -715,14 +715,14 @@ class Expense_model extends BF_Model
 
 		if (!empty($query->coa)) {
 			$this->db->select('a.no_perkiraan, a.nama');
-			$this->db->from(DBACC . '.coa_master a');
+			$this->db->from('acc_master_coa a');
 			$this->db->where_in('a.no_perkiraan', explode(';', (string) $query->coa));
 			$this->db->order_by('a.no_perkiraan', 'asc');
 			$result = $this->db->get()->result_array();
 			return $result;
 		} else {
 			$this->db->select('a.no_perkiraan, a.nama');
-			$this->db->from(DBACC . '.coa_master a');
+			$this->db->from('acc_master_coa a');
 			$this->db->where('a.level', 5);
 			$this->db->order_by('a.no_perkiraan', 'asc');
 			$result = $this->db->get()->result_array();
@@ -733,7 +733,7 @@ class Expense_model extends BF_Model
 	public function getCoaDetail($no_coa)
 	{
 		$this->db->select('a.nama');
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->where('a.no_perkiraan', $no_coa);
 		$query = $this->db->get()->row();
 		return $query;
@@ -748,14 +748,14 @@ class Expense_model extends BF_Model
 
 		if (!empty($get_kelompok_coa) && !empty($get_kelompok_coa->coa)) {
 			$this->db->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-			$this->db->from(DBACC . '.coa_master a');
+			$this->db->from('acc_master_coa a');
 			$this->db->where_in('a.no_perkiraan', explode(';', (string) $get_kelompok_coa->coa));
 			$this->db->order_by('a.no_perkiraan', 'asc');
 			return $this->db->get()->result();
 		} else {
 			// Ambil langsung dari database accounting (DBACC . '.coa_master')
 			$this->db->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-			$this->db->from(DBACC . '.coa_master a');
+			$this->db->from('acc_master_coa a');
 			$this->db->where('a.level', '5');
 			$this->db->group_start();
 			$this->db->like('a.nama', 'transport', 'both');
@@ -777,7 +777,7 @@ class Expense_model extends BF_Model
 
 			// Fallback: semua akun biaya operasional level 5
 			$this->db->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-			$this->db->from(DBACC . '.coa_master a');
+			$this->db->from('acc_master_coa a');
 			$this->db->where('a.level', '5');
 			$this->db->group_start();
 			$this->db->like('a.no_perkiraan', '6201-', 'after');

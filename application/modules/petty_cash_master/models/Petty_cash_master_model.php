@@ -277,7 +277,7 @@ class Petty_cash_master_model extends BF_Model
     {
         $aMenu = [];
         $this->db->select('a.no_perkiraan, a.nama');
-        $this->db->from(DBACC . '.coa_master a');
+        $this->db->from('acc_master_coa a');
         $this->db->order_by('a.no_perkiraan', 'asc');
         $query = $this->db->get();
         $results = $query->result_array();

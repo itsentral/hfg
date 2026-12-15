@@ -116,6 +116,12 @@ $ENABLE_DELETE  = has_permission('Payment_Jurnal.Delete');
 				function(isConfirm) {
 					if (isConfirm) {
 						var formData = new FormData($('#frm_data')[0]);
+						$.each(['debet[]', 'kredit[]'], function (_, name) {
+							formData.delete(name);
+							$('#frm_data').find('input[name="' + name + '"]').each(function () {
+								formData.append(name, $(this).val());
+							});
+						});
 						$.ajax({
 							url: base_url + active_controller + "/jurnal_save",
 							type: "POST",
@@ -135,9 +141,10 @@ $ENABLE_DELETE  = has_permission('Payment_Jurnal.Delete');
 									});
 									window.location.href = base_url + active_controller + "/payment_jurnal_list";
 								} else {
+									$("#simpan-com").removeClass("hidden");
 									swal({
 										title: "Failed!",
-										text: "Save Error",
+										text: msg.pesan || "Save Error",
 										type: "error",
 										timer: 1500,
 										showConfirmButton: false

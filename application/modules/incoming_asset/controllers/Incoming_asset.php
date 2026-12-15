@@ -245,8 +245,14 @@ class Incoming_asset extends Admin_Controller
 		$UserName = $this->auth->user_name() ?: ($data_session['ORI_User']['username'] ?? $this->session->userdata('app_session')['username'] ?? 'admin');
 		$cek_type = substr((string) $no_po, 0, 3);
 
-		if ($adjustment == 'IN' && !empty($addInMat)) {
-			$histHlp = "Adjustment incoming asset / " . $no_po;
+		$this->load->model('gl_interface/Gl_interface_model');
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
+		try {
+			if ($adjustment !== 'IN' || empty($addInMat)) throw new DomainException('No item data to process.');
+			if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
+			[$oldHeader, $oldDetails] = $this->Gl_interface_model->lock_asset_order($no_po, false);
+			$changes = [];
 
 			// pengurutan kode
 			$srcMtr			= "SELECT MAX(kode_trans) as maxP FROM warehouse_adjustment WHERE kode_trans LIKE 'TRS" . $Ym . "%' ";
@@ -267,16 +273,14 @@ class Incoming_asset extends Admin_Controller
 				$qtyIN 		= (float)str_replace(',', '', $valx['qty_in'] ?? '');
 				$SumMat 	+= $qtyIN;
 
-				// update detail purchase
-				if ($cek_type == 'POX' || substr((string) $no_po, 0, 2) == 'PO') {
-					$result_det	= $this->db->get_where('tran_po_detail', array('id' => $valx['id']))->result_array();
-				} else {
-					$result_det	= $this->db->get_where('tran_non_po_detail', array('id' => $valx['id']))->result_array();
+				$item = $oldDetails[$valx['id']] ?? null;
+				if (!$item || isset($changes['Item ' . $valx['id'] . ' - Qty In'])) {
+					throw new DomainException('Invalid or duplicate asset order item.');
 				}
-
-				$current_qty_in = isset($result_det[0]['qty_in']) ? (float)$result_det[0]['qty_in'] : 0;
+				$current_qty_in = (float) $item['qty_in'];
 				$ArrUpdate[$val]['id'] 			= $valx['id'];
 				$ArrUpdate[$val]['qty_in'] 		= $current_qty_in + $qtyIN;
+				$changes['Item ' . $valx['id'] . ' - Qty In'] = ['old' => $current_qty_in, 'new' => $ArrUpdate[$val]['qty_in']];
 
 				// detail adjustment
 				$ArrDeatilAdj[$val]['no_ipp'] 			= $no_po;
@@ -307,16 +311,11 @@ class Incoming_asset extends Admin_Controller
 				$ArrDeatilChk[$val]['update_date'] 	= $dateTime;
 
 				// detail jurnal
-				if ($cek_type == 'NPO') {
-					$GET_UNITPRICE = $this->db->select('price_unit_rev AS unit_price, id_barang')->get_where('tran_non_po_detail', array('id' => $valx['id']))->result();
-				} else {
-					$GET_UNITPRICE = $this->db->select('net_price AS unit_price, id_barang')->get_where('tran_po_detail', array('id' => $valx['id']))->result();
-				}
-				$ArrJurnal[$val]['unit_price'] 		= (!empty($GET_UNITPRICE[0]->unit_price)) ? $GET_UNITPRICE[0]->unit_price : 0;
+				$ArrJurnal[$val]['unit_price'] = $item[$cek_type === 'NPO' ? 'price_unit_rev' : 'net_price'];
 				$ArrJurnal[$val]['qty'] 			= $qtyIN;
 				$ArrJurnal[$val]['no_po'] 			= $no_po;
 				$ArrJurnal[$val]['nm_barang'] 		= strtolower((string) $valx['nm_barang']);
-				$ArrJurnal[$val]['id_barang'] 		= (!empty($GET_UNITPRICE[0]->id_barang)) ? $GET_UNITPRICE[0]->id_barang : NULL;
+				$ArrJurnal[$val]['id_barang'] 		= $item['id_barang'];
 			}
 
 			$file_name = NULL;
@@ -363,7 +362,7 @@ class Incoming_asset extends Admin_Controller
 				'status' => 'IN PARSIAL',
 			);
 
-			$this->db->trans_start();
+			$journal = $this->Gl_interface_model->asset_receipt_journal($kode_trans, $tanggal, $no_po, $ArrJurnal);
 			if ($cek_type == 'NPO') {
 				if (!empty($ArrUpdate)) {
 					$this->db->update_batch('tran_non_po_detail', $ArrUpdate, 'id');
@@ -399,33 +398,24 @@ class Incoming_asset extends Admin_Controller
 			if (!empty($ArrDeatilChk)) {
 				$this->db->insert_batch('warehouse_adjustment_check', $ArrDeatilChk);
 			}
-			$this->db->trans_complete();
-
-			if ($this->db->trans_status() === FALSE) {
-				$this->db->trans_rollback();
-				$Arr_Data = array(
-					'pesan'		=> 'Save process failed. Please try again later ...',
-					'status'	=> 0
-				);
-			} else {
-				$this->db->trans_commit();
-				$Arr_Data = array(
-					'pesan'		=> 'Save process success. Thanks ...',
-					'status'	=> 1
-				);
-				if (function_exists('insert_jurnal_department')) {
-					insert_jurnal_department($ArrJurnal, NULL, NULL, $kode_trans, 'incoming asset', 'incoming asset', 'incoming asset');
-				}
-				history($histHlp);
-			}
-		} else {
-			$Arr_Data = array(
-				'pesan'		=> 'No item data to process.',
-				'status'	=> 0
-			);
+			$table = $cek_type === 'NPO' ? 'tran_non_po_header' : 'tran_po_header';
+			$key = $cek_type === 'NPO' ? 'no_non_po' : 'no_po';
+			$newHeader = $this->db->get_where($table, [$key => $no_po])->row_array();
+			if (!$this->db->trans_status() || !$this->db->trans_commit()) throw new RuntimeException('Receipt commit failed.');
+		} catch (Throwable $e) {
+			$this->db->trans_rollback();
+			log_message('error', 'Incoming Asset: ' . $e->getMessage());
+			$message = $e instanceof DomainException ? $e->getMessage() : 'Unable to save the asset receipt and journal.';
+			echo json_encode(['status' => 0, 'pesan' => $message]);
+			return;
+		} finally {
+			$this->db->db_debug = $debug;
 		}
-
-		echo json_encode($Arr_Data);
+		write_log('Incoming Asset', 'Receive', 'Asset receipt ' . $kode_trans, [
+			'old' => $oldHeader, 'new' => $newHeader, 'detail_changes' => $changes, 'id_gl_interface' => $journal,
+		], null, 1);
+		history('Adjustment incoming asset / ' . $kode_trans);
+		echo json_encode(['status' => 1, 'pesan' => 'Asset receipt saved successfully.']);
 	}
 
 	public function modal_detail()

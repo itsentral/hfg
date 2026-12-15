@@ -244,7 +244,7 @@ class Incoming_stok_model extends BF_Model
         $nm_div = (!empty($get_division)) ? $get_division->nm_div : '';
 
         $this->db->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-        $this->db->from(DBACC . '.coa_master a');
+        $this->db->from('acc_master_coa a');
         $this->db->where_in('a.no_perkiraan', $arr_jurnal_coa);
         $get_coa_jurnal = $this->db->get()->result();
 
