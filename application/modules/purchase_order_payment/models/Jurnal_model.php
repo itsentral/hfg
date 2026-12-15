@@ -34,18 +34,18 @@ class Jurnal_model extends CI_Model
             $Tahun_Lalu    = $Tahun_Now - 1;
         }
         $Kode_Cab        = 'A';
-        $Query_Cabang    = $this->db->get_where(DBACC . '.pastibisa_tb_cabang', array('nocab' => $Cabang))->result();
+        $Query_Cabang    = $this->db->get_where('acc_pastibisa_tb_cabang', array('nocab' => $Cabang))->result();
         if ($Query_Cabang) {
             $Kode_Cab    = $Query_Cabang[0]->subcab;
         }
         $Cab_Kode        = $Cabang . '-' . $Kode_Cab;
-        $Query_Coa    = "SELECT * FROM " . DBACC . ".COA WHERE bln='$Bulan_Now' AND thn='$Tahun_Now' AND `level`='5' AND SUBSTRING(no_perkiraan,1,4) IN ('1103','1102','1101') AND kdcab='$Cab_Kode'";
+        $Query_Coa    = "SELECT * FROM acc_coa WHERE bln='$Bulan_Now' AND thn='$Tahun_Now' AND `level`='5' AND SUBSTRING(no_perkiraan,1,4) IN ('1103','1102','1101') AND kdcab='$Cab_Kode'";
         $Pros_Coa        = $this->db->query($Query_Coa);
         $Num_Coa        = $Pros_Coa->num_rows();
         if ($Num_Coa > 0) {
             $det_COA    = $Pros_Coa->result();
         } else {
-            $Query_Coa    = "SELECT * FROM " . DBACC . ".COA WHERE bln='$Bulan_Lalu' AND thn='$Tahun_Lalu' AND `level`='5' AND SUBSTRING(no_perkiraan,1,4) IN ('1103','1102','1101') AND kdcab='$Cab_Kode'";
+            $Query_Coa    = "SELECT * FROM acc_coa WHERE bln='$Bulan_Lalu' AND thn='$Tahun_Lalu' AND `level`='5' AND SUBSTRING(no_perkiraan,1,4) IN ('1103','1102','1101') AND kdcab='$Cab_Kode'";
             $Pros_Coa        = $this->db->query($Query_Coa);
             $Num_Coa        = $Pros_Coa->num_rows();
             if ($Num_Coa > 0) {
@@ -78,20 +78,20 @@ class Jurnal_model extends CI_Model
             $Tahun_Lalu    = $Tahun_Now - 1;
         }
         $Kode_Cab        = 'A';
-        $Query_Cabang    = $this->db->get_where(DBACC . '.pastibisa_tb_cabang', array('nocab' => $Cabang))->result();
+        $Query_Cabang    = $this->db->get_where('acc_pastibisa_tb_cabang', array('nocab' => $Cabang))->result();
         if ($Query_Cabang) {
             $Kode_Cab    = $Query_Cabang[0]->subcab;
         }
         $Cab_Kode        = $Cabang . '-' . $Kode_Cab;
 
         $sqladd = " AND `level`='5' AND SUBSTRING(no_perkiraan,1,7) IN ('1102-01') AND kdcab='$Cab_Kode'";
-        $Query_Coa    = "SELECT * FROM " . DBACC . ".COA WHERE bln='$Bulan_Now' AND thn='$Tahun_Now' " . $sqladd;
+        $Query_Coa    = "SELECT * FROM acc_coa WHERE bln='$Bulan_Now' AND thn='$Tahun_Now' " . $sqladd;
         $Pros_Coa        = $this->db->query($Query_Coa);
         $Num_Coa        = $Pros_Coa->num_rows();
         if ($Num_Coa > 0) {
             $det_coa    = $Pros_Coa->result();
         } else {
-            $Query_Coa    = "SELECT * FROM " . DBACC . ".COA WHERE bln='$Bulan_Lalu' AND thn='$Tahun_Lalu' " . $sqladd;
+            $Query_Coa    = "SELECT * FROM acc_coa WHERE bln='$Bulan_Lalu' AND thn='$Tahun_Lalu' " . $sqladd;
             $Pros_Coa        = $this->db->query($Query_Coa);
             $Num_Coa        = $Pros_Coa->num_rows();
             if ($Num_Coa > 0) {
@@ -115,8 +115,8 @@ class Jurnal_model extends CI_Model
         $nocab            = 'A';
         $bulan_Proses    = date('Y', strtotime((string) $Tgl_Inv));
         $Urut            = 1;
-        $Query_Cab        = "SELECT subcab,nomorJP FROM pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
-        $Pros_Cab        = $db2->query($Query_Cab);
+        $Query_Cab        = "SELECT subcab,nomorJP FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
             $nocab        = $det_Cab[0]['subcab'];
@@ -125,20 +125,19 @@ class Jurnal_model extends CI_Model
         $Format            = $Cabang . '-' . $nocab . '-JP' . date('y', strtotime((string) $Tgl_Inv));
 
         $Nomor_JP        = $Format . str_pad((string) $Urut, 5, "0", STR_PAD_LEFT);
-        $Query_Cab = "UPDATE pastibisa_tb_cabang SET nomorJP=nomorJP + 1  WHERE nocab='" . $Cabang . "'";
-        $db2->query($Query_Cab);
+        $Query_Cab = "UPDATE acc_pastibisa_tb_cabang SET nomorJP=nomorJP + 1  WHERE nocab='" . $Cabang . "'";
+        $this->db->query($Query_Cab);
 
         return $Nomor_JP;
     }
 
     function get_Nomor_Jurnal_Sales($Cabang = '', $Tgl_Inv = '')
     {
-        $db2 = $this->load->database('accounting', TRUE);
         $nocab            = 'A';
         $bulan_Proses    = date('Y', strtotime((string) $Tgl_Inv));
         $Urut            = 1;
-        $Query_Cab        = "SELECT subcab,nomorJC FROM pastibisa_tb_cabang WHERE nocab = '" . $Cabang . "'";
-        $Pros_Cab        = $db2->query($Query_Cab);
+        $Query_Cab        = "SELECT subcab,nomorJC FROM acc_pastibisa_tb_cabang WHERE nocab = '" . $Cabang . "'";
+        $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
             $nocab        = $det_Cab[0]['subcab'];
@@ -146,20 +145,19 @@ class Jurnal_model extends CI_Model
         }
         $Format            = $Cabang . '-' . $nocab . 'JV' . date('y', strtotime((string) $Tgl_Inv));
         $Nomor_JS        = $Format . str_pad((string) $Urut, 5, "0", STR_PAD_LEFT);
-        $Query_Cab = "UPDATE pastibisa_tb_cabang SET nomorJC=(nomorJC + 1),lastupdate='" . date("Y-m-d") . "' WHERE nocab='" . $Cabang . "'";
-        $db2->query($Query_Cab);
+        $Query_Cab = "UPDATE acc_pastibisa_tb_cabang SET nomorJC=(nomorJC + 1),lastupdate='" . date("Y-m-d") . "' WHERE nocab='" . $Cabang . "'";
+        $this->db->query($Query_Cab);
         return $Nomor_JS;
     }
 
 
     function get_Nomor_Jurnal_Sales_close($Cabang = '', $Tgl_Inv = '')
     {
-        $db2 = $this->load->database('accounting', TRUE);
         $nocab            = 'A';
         $bulan_Proses    = date('Y', strtotime((string) $Tgl_Inv));
         $Urut            = 1;
-        $Query_Cab        = "SELECT subcab,nomorJC FROM pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
-        $Pros_Cab        = $db2->query($Query_Cab);
+        $Query_Cab        = "SELECT subcab,nomorJC FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
             $nocab        = $det_Cab[0]['subcab'];
@@ -168,8 +166,8 @@ class Jurnal_model extends CI_Model
         $Format            = $Cabang . '-' . $nocab . 'JV' . date('y', strtotime((string) $Tgl_Inv));
 
         $Nomor_JS        = $Format . str_pad((string) $Urut, 5, "0", STR_PAD_LEFT);
-        $Query_Cab = "UPDATE pastibisa_tb_cabang SET nomorJC=(nomorJC + 1),lastupdate='" . date("Y-m-d") . "' WHERE nocab='" . $Cabang . "'";
-        $db2->query($Query_Cab);
+        $Query_Cab = "UPDATE acc_pastibisa_tb_cabang SET nomorJC=(nomorJC + 1),lastupdate='" . date("Y-m-d") . "' WHERE nocab='" . $Cabang . "'";
+        $this->db->query($Query_Cab);
 
         return $Nomor_JS;
     }
@@ -177,12 +175,11 @@ class Jurnal_model extends CI_Model
 
     function get_Nomor_Jurnal_Memorial($Cabang = '', $Tgl_Inv = '')
     {
-        $db2 = $this->load->database('accounting', TRUE);
         $nocab            = 'A';
         $bulan_Proses    = date('Y', strtotime((string) $Tgl_Inv));
         $Urut            = 1;
-        $Query_Cab        = "SELECT subcab,nomorJM FROM pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
-        $Pros_Cab        = $db2->query($Query_Cab);
+        $Query_Cab        = "SELECT subcab,nomorJM FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
             $nocab        = $det_Cab[0]['subcab'];
@@ -191,8 +188,8 @@ class Jurnal_model extends CI_Model
         $Format            = $Cabang . '-' . $nocab . '-JM' . date('y', strtotime((string) $Tgl_Inv));
 
         $Nomor_JM        = $Format . str_pad((string) $Urut, 5, "0", STR_PAD_LEFT);
-        $Query_Cab = "UPDATE pastibisa_tb_cabang SET nomorJM=nomorJM + 1  WHERE nocab='" . $Cabang . "'";
-        $db2->query($Query_Cab);
+        $Query_Cab = "UPDATE acc_pastibisa_tb_cabang SET nomorJM=nomorJM + 1  WHERE nocab='" . $Cabang . "'";
+        $this->db->query($Query_Cab);
 
         return $Nomor_JM;
     }
@@ -204,7 +201,7 @@ class Jurnal_model extends CI_Model
         $prefix            = '';
         $bulan_Proses    = date('Y', strtotime((string) $Tgl_Inv));
         $Urut            = 1;
-        $Query_Cab        = "SELECT kdcab,subcab FROM " . DBACC . ".pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Query_Cab        = "SELECT kdcab,subcab FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
         $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
@@ -230,7 +227,7 @@ class Jurnal_model extends CI_Model
         $nocab            = 'A';
         $bulan_Proses    = date('Y', strtotime((string) $Tgl_Inv));
         $Urut            = 1;
-        $Query_Cab        = "SELECT subcab,nobum FROM " . DBACC . ".pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Query_Cab        = "SELECT subcab,nobum FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
         $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
@@ -250,7 +247,7 @@ class Jurnal_model extends CI_Model
         $nocab            = 'A';
         $bulan_Proses    = date('Y', strtotime((string) $Tgl_Inv));
         $Urut            = 1;
-        $Query_Cab        = "SELECT subcab,nobuk FROM " . DBACC . ".pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Query_Cab        = "SELECT subcab,nobuk FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
         $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
@@ -266,7 +263,6 @@ class Jurnal_model extends CI_Model
 
     function update_Nomor_Jurnal($Cabang = '', $tipe = 'BUM')
     {
-        $db2 = $this->load->database('accounting', TRUE);
         if (strtolower((string) $tipe) == 'bum') {
             $fields        = "nobum";
         } else if (strtolower((string) $tipe) == 'jp') {
@@ -280,28 +276,28 @@ class Jurnal_model extends CI_Model
         $nocab            = 'A';
 
         $Urut            = 1;
-        $Query_Cab        = "UPDATE pastibisa_tb_cabang SET " . $fields . "=" . $fields . " + 1 WHERE nocab='" . $Cabang . "'";
-        $Pros_Cab        = $db2->query($Query_Cab);
+        $Query_Cab        = "UPDATE acc_pastibisa_tb_cabang SET " . $fields . "=" . $fields . " + 1 WHERE nocab='" . $Cabang . "'";
+        $Pros_Cab        = $this->db->query($Query_Cab);
     }
 
     function update_Nomor_Jurnal_BUK($Cabang = '', $tipe = 'KAS')
     {
-        $Query_Cab        = "SELECT kdcab,subcab FROM pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
-        $Pros_Cab        = $db2->query($Query_Cab);
+        $Query_Cab        = "SELECT kdcab,subcab FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cab        = $Pros_Cab->result_array();
         if ($det_Cab) {
             $kdcab        = $det_Cab[0]['kdcab'];
         }
         $Query_Kode        = "UPDATE konter_bumbuk SET nobuk=nobuk + 1 WHERE kdcab='$kdcab' AND LOWER(kasbank)='" . strtolower((string) $tipe) . "'";
-        $Pros_Kode        = $db2->query($Query_Kode);
+        $Pros_Kode        = $this->db->query($Query_Kode);
     }
 
     function get_COA_Piutang($Cabang)
     {
         $accid            = '1104-01-01';
         $Urut            = 1;
-        $Query_Cab        = "SELECT * FROM pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
-        $Pros_Cab        = $db2->query($Query_Cab);
+        $Query_Cab        = "SELECT * FROM acc_pastibisa_tb_cabang WHERE nocab='" . $Cabang . "'";
+        $Pros_Cab        = $this->db->query($Query_Cab);
         $det_Cabang        = $Pros_Cab->result_array();
         if ($det_Cabang) {
             $accid        = $det_Cabang[0]['coa_piutang_ho'];
@@ -315,20 +311,20 @@ class Jurnal_model extends CI_Model
         $Tahun_Now        = date('Y');
         $Bulan_Proses    = date('n', strtotime((string) $tgl_Proses));
         $Tahun_Proses    = date('Y', strtotime((string) $tgl_Proses));
-        $det_Data        = $db2->get_where('pembayaran_piutang', array('kd_pembayaran' => $kode_Reff, 'no_invoice' => $kode_Inv))->result();
+        $det_Data        = $this->db->get_where('pembayaran_piutang', array('kd_pembayaran' => $kode_Reff, 'no_invoice' => $kode_Inv))->result();
 
         $Selisih        = (($Tahun_Now - $Tahun_Proses) * 12) + ($Bulan_Now - $Bulan_Proses);
 
         if ($Selisih > 0) {
             if ($Jumlah > 0) {
                 $Nominal        = $Jumlah;
-                $Ambil_AR        = $db2->get_where('ar', array('bln' => $Bulan_Proses, 'thn' => $Tahun_Proses, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab))->result();
+                $Ambil_AR        = $this->db->get_where('ar', array('bln' => $Bulan_Proses, 'thn' => $Tahun_Proses, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab))->result();
                 $Saldo_Awal        = $Ambil_AR[0]->saldo_akhir;
                 $Debet            = $Kredit = $Saldo_Akhir    = 0;
                 for ($x = 1; $x <= $Selisih; $x++) {
                     $Bulan_Next        = date('n', mktime(0, 0, 0, $Bulan_Proses + $x, 1, $Tahun_Proses));
                     $Tahun_Next        = date('Y', mktime(0, 0, 0, $Bulan_Proses + $x, 1, $Tahun_Proses));
-                    $Pros_Cek_Data    = $db2->get_where('ar', array('bln' => $Bulan_Next, 'thn' => $Tahun_Next, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab));
+                    $Pros_Cek_Data    = $this->db->get_where('ar', array('bln' => $Bulan_Next, 'thn' => $Tahun_Next, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab));
                     $Num_Cek        = $Pros_Cek_Data->num_rows();
                     //echo"<br> masuk data : ".$Num_Cek."<br>";
                     if ($Num_Cek > 0) {
@@ -386,30 +382,30 @@ class Jurnal_model extends CI_Model
                         }
                     }
                     //echo"<br> Qry : ".$Query_Proses;
-                    $Proses_Piutang    = $db2->query($Query_Proses);
+                    $Proses_Piutang    = $this->db->query($Query_Proses);
                     $Saldo_Awal        = $Saldo_Akhir;
                 }
             } else {
                 $Nominal        = abs($Jumlah);
                 $Query_JARH     = "SELECT * FROM jarh WHERE kd_pembayaran='$kode_Reff'";
-                $det_JARH        = $db2->get_where('jarh', array('kd_pembayaran' => $kode_Reff))->result();
+                $det_JARH        = $this->db->get_where('acc_jarh', array('kd_pembayaran' => $kode_Reff))->result();
                 if ($det_JARH) {
                     $Kode_Jurnal    = $det_JARH[0]->nomor;
-                    $Upd_Jurnal        = "UPDATE jurnal SET debet=0,kredit=0 WHERE nomor='$Kode_Jurnal' AND tipe='BUM'";
-                    $Pros_Jurnal    = $db2->query($Upd_Jurnal);
+                    $Upd_Jurnal        = "UPDATE acc_jurnal SET debet=0,kredit=0 WHERE nomor='$Kode_Jurnal' AND tipe='BUM'";
+                    $Pros_Jurnal    = $this->db->query($Upd_Jurnal);
 
-                    $Update_JARH    = "Update jarh SET jml=0,batal=1 WHERE nomor='$Kode_Jurnal'";
-                    $Pros_JARH        = $db2->query($Update_JARH);
+                    $Update_JARH    = "Update acc_jarh SET jml=0,batal=1 WHERE nomor='$Kode_Jurnal'";
+                    $Pros_JARH        = $this->db->query($Update_JARH);
                 }
-                $Ambil_AR        = $db2->get_where('ar', array('bln' => $Bulan_Proses, 'thn' => $Tahun_Proses, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab))->result();
+                $Ambil_AR        = $this->db->get_where('ar', array('bln' => $Bulan_Proses, 'thn' => $Tahun_Proses, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab))->result();
                 $Update_AR        = "UPDATE ar SET kredit=kredit - $Nominal,  saldo_akhir=saldo_akhir + $Nominal WHERE no_invoice='$kode_Inv' AND kdcab='" . $det_Data[0]->kdcab . "' AND bln='$Bulan_Proses' AND thn='$Tahun_Proses'";
-                $Pros_Upd_AR    = $db2->query($Update_AR);
+                $Pros_Upd_AR    = $this->db->query($Update_AR);
                 $Saldo_Awal        = $Ambil_AR[0]->saldo_akhir + $Nominal;
                 $Debet            = $Kredit = $Saldo_Akhir    = 0;
                 for ($x = 1; $x <= $Selisih; $x++) {
                     $Bulan_Next        = date('n', mktime(0, 0, 0, $Bulan_Proses + $x, 1, $Tahun_Proses));
                     $Tahun_Next        = date('Y', mktime(0, 0, 0, $Bulan_Proses + $x, 1, $Tahun_Proses));
-                    $Pros_Cek_Data    = $db2->get_where('ar', array('bln' => $Bulan_Next, 'thn' => $Tahun_Next, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab));
+                    $Pros_Cek_Data    = $this->db->get_where('ar', array('bln' => $Bulan_Next, 'thn' => $Tahun_Next, 'no_invoice' => $kode_Inv, 'kdcab' => $det_Data[0]->kdcab));
                     $Num_Cek        = $Pros_Cek_Data->num_rows();
                     if ($Num_Cek > 0) {
                         $det_Cek_Data    = $Pros_Cek_Data->result();
@@ -459,7 +455,7 @@ class Jurnal_model extends CI_Model
                     }
                     echo "<br>" . $Query_Proses . "<br>";
                     exit;
-                    $Proses_Piutang    = $db2->query($Query_Proses);
+                    $Proses_Piutang    = $this->db->query($Query_Proses);
                     $Saldo_Awal        = $Saldo_Akhir;
                 }
             }
@@ -470,27 +466,26 @@ class Jurnal_model extends CI_Model
             if ($Jumlah < 0) {
                 $Nominal        = abs($Jumlah);
                 $Query_JARH     = "SELECT * FROM jarh WHERE kd_pembayaran='$kode_Reff'";
-                $det_JARH        = $db2->get_where('jarh', array('kd_pembayaran' => $kode_Reff))->result();
+                $det_JARH        = $this->db->get_where('acc_jarh', array('kd_pembayaran' => $kode_Reff))->result();
                 if ($det_JARH) {
                     $Kode_Jurnal    = $det_JARH[0]->nomor;
-                    $Upd_Jurnal        = "UPDATE jurnal SET debet=0,kredit=0 WHERE nomor='$Kode_Jurnal' AND tipe='BUM'";
-                    $Pros_Jurnal    = $db2->query($Upd_Jurnal);
+                    $Upd_Jurnal        = "UPDATE acc_jurnal SET debet=0,kredit=0 WHERE nomor='$Kode_Jurnal' AND tipe='BUM'";
+                    $Pros_Jurnal    = $this->db->query($Upd_Jurnal);
 
-                    $Update_JARH    = "Update jarh SET jml=0,batal=1 WHERE nomor='$Kode_Jurnal'";
-                    $Pros_JARH        = $db2->query($Update_JARH);
+                    $Update_JARH    = "Update acc_jarh SET jml=0,batal=1 WHERE nomor='$Kode_Jurnal'";
+                    $Pros_JARH        = $this->db->query($Update_JARH);
                 }
 
                 $Update_AR        = "UPDATE ar SET kredit=kredit - $Nominal,  saldo_akhir=saldo_akhir + $Nominal WHERE no_invoice='$kode_Inv' AND kdcab='" . $det_Data[0]->kdcab . "' AND bln='$Bulan_Proses' AND thn='$Tahun_Proses'";
-                $Pros_Upd_AR    = $db2->query($Update_AR);
+                $Pros_Upd_AR    = $this->db->query($Update_AR);
             }
         }
     }
 
     public function get_no_buk($cabang) //modelnya
     {
-        $db2 = $this->load->database('accounting', TRUE);
         //$no_cab		= '101';
-        $ambil     = "SELECT nocab,subcab,nobuk from " . DBACC . ".pastibisa_tb_cabang where nocab='$cabang' order by id";
+        $ambil     = "SELECT nocab,subcab,nobuk from acc_pastibisa_tb_cabang where nocab='$cabang' order by id";
         $q         = $this->db->query($ambil);
 
         if ($q->num_rows() > 0) {
@@ -527,9 +522,9 @@ class Jurnal_model extends CI_Model
     public function get_detail_jurnal($filter_noreff, $tipe, $jenis)
     {
         $kode_cabang = $this->session->userdata('kode_cabang');
-        $query     = "SELECT jurnaltras.*, jurnaltras.no_perkiraan, coa_master.nama
+        $query     = "SELECT jurnaltras.*, jurnaltras.no_perkiraan, acc_master_coa.nama
 		FROM jurnaltras
-		left JOIN " . DBACC . ".coa_master ON coa_master.no_perkiraan=jurnaltras.no_perkiraan
+		left JOIN acc_master_coa ON acc_master_coa.no_perkiraan=jurnaltras.no_perkiraan
 		WHERE jurnaltras.no_reff = '$filter_noreff'
 		AND jurnaltras.tipe = '$tipe'
 		AND jurnaltras.jenis_jurnal = '$jenis'

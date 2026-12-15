@@ -795,7 +795,7 @@ class Expense_petty_cash extends Admin_Controller
                 // Get detail items
                 $this->db->select('d.*, c.nama as coa_nama');
                 $this->db->from('tr_expense_petty_cash_detail d');
-                $this->db->join(DBACC . '.coa_master c', 'c.no_perkiraan = d.coa_code', 'left');
+                $this->db->join('acc_master_coa c', 'c.no_perkiraan = d.coa_code', 'left');
                 $this->db->where('d.pencatatan_id', $pencatatan->id);
                 $this->db->order_by('d.sort_order', 'asc');
                 $detail_items = $this->db->get()->result();
@@ -1164,7 +1164,7 @@ class Expense_petty_cash extends Admin_Controller
 
         $this->db->select('d.coa_code, d.jenis_pengeluaran, c.nama as coa_nama');
         $this->db->from('ms_petty_cash_detail d');
-        $this->db->join(DBACC . '.coa_master c', 'c.no_perkiraan = d.coa_code', 'left');
+        $this->db->join('acc_master_coa c', 'c.no_perkiraan = d.coa_code', 'left');
         $this->db->where('d.petty_cash_id', $petty_cash_id);
         $this->db->order_by('d.coa_code', 'asc');
         $query = $this->db->get();

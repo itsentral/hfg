@@ -77,8 +77,8 @@ class Purchase_order_payment extends Admin_Controller
 			$this->db->from('tr_purchase_order a');
 			$this->db->join('new_supplier c', 'c.kode_supplier = a.id_suplier', 'left');
 			$this->db->join('tr_top_po e', 'e.no_po = a.no_po');
-			$this->db->join('tr_receive_invoice rid', "rid.id_top = e.id AND rid.tipe = 'dp'", 'left');
-			$this->db->join('request_payment rp', "rp.no_doc = rid.id AND rp.tipe = 'invoice_dp'", 'left');
+			$this->db->join('tr_receive_invoice rid', "rid.id_top = e.id AND rid.no_po = a.no_po AND rid.tipe = 'dp'", 'left');
+			$this->db->join('request_payment rp', "rp.ids = rid.id AND rp.no_doc = a.no_po AND rp.tipe = 'invoice_dp'", 'left');
 			$this->db->join('payment_approve pa', "pa.id_payment = rid.no_po AND pa.tipe = 'invoice_dp'", 'left');
 			$this->db->where('e.group_top', 76);
 			$this->db->where('a.status', '2');
@@ -105,7 +105,7 @@ class Purchase_order_payment extends Admin_Controller
 			$this->db->join('new_supplier c', 'c.kode_supplier = a.id_suplier', 'left');
 			$this->db->join('tr_top_po e', 'e.no_po = a.no_po AND e.group_top = 101', 'left');
 			$this->db->join('tr_receive_invoice ril', "ril.id_ros = rh.id AND ril.tipe = 'import'", 'left');
-			$this->db->join('request_payment rp', "rp.no_doc = a.no_po AND rp.tipe = 'invoice_import'", 'left');
+			$this->db->join('request_payment rp', "rp.ids = ril.id AND rp.no_doc = a.no_po AND rp.tipe = 'invoice_import'", 'left');
 			$this->db->join('payment_approve pa', "pa.id_payment = ril.no_po AND pa.tipe = 'invoice_import'", 'left');
 			$this->db->where('a.loi', 'Import');
 			$this->db->where('rh.status', 1);
@@ -146,7 +146,7 @@ class Purchase_order_payment extends Admin_Controller
 			$this->db->join('new_supplier c', 'c.kode_supplier = a.id_suplier', 'left');
 			$this->db->join('tr_top_po e', 'e.no_po = a.no_po AND e.group_top = 101', 'left');
 			$this->db->join('tr_receive_invoice ril', "ril.id_incoming = ih.kode_trans AND ril.tipe = 'local'", 'left');
-			$this->db->join('request_payment rp', "rp.no_doc = ril.id AND rp.tipe = 'invoice_local'", 'left');
+			$this->db->join('request_payment rp', "rp.ids = ril.id AND rp.no_doc = a.no_po AND rp.tipe = 'invoice_local'", 'left');
 			$this->db->join('payment_approve pa', "pa.id_payment = ril.no_po AND pa.tipe = 'invoice_local'", 'left');
 			$this->db->where('a.loi', 'Lokal');
 			$this->db->where('ih.status', 'finalized');
@@ -197,6 +197,9 @@ class Purchase_order_payment extends Admin_Controller
 			->join('tr_top_po e', 'e.no_po = a.no_po')
 			->where('a.no_po', $no_po)
 			->where('e.id', $id_top)
+			->where('e.group_top', 76)
+			->where('e.status_bayar', null)
+			->where('a.status', '2')
 			->get()
 			->row_array();
 
@@ -342,10 +345,9 @@ class Purchase_order_payment extends Admin_Controller
 		$no_po    = $this->input->post('no_po');
 		$no_surat = $this->input->post('no_surat');
 
-		// Cek duplikat — 1 id_top hanya boleh 1 record
-		$cek = $this->db->get_where('tr_receive_invoice', ['id_top' => $id_top, 'tipe' => 'dp'])->row();
-		if ($cek) {
-			echo json_encode(['status' => 0, 'message' => 'A DP Invoice for this PO has already been created.']);
+		$number = trim((string) $this->input->post('nomor_invoice'));
+		if (!ctype_digit((string) $id_top) || $number === '') {
+			echo json_encode(['status' => 0, 'message' => 'Invalid payment term or invoice number.']);
 			return;
 		}
 
@@ -359,143 +361,123 @@ class Purchase_order_payment extends Admin_Controller
 			return;
 		}
 
-		// Handle upload file
+		$this->load->helper('dp_invoice');
 		$file_invoice = null;
-		if (!empty($_FILES['upload_invoice']['name'])) {
-			$upload_path = FCPATH . 'uploads/invoice_dp/';
-			if (!is_dir($upload_path)) mkdir($upload_path, 0755, true);
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
+		try {
+			if (!$this->db->trans_begin()) throw new RuntimeException('Cannot start DP transaction.');
+			$po_row = $this->db->query('SELECT * FROM tr_purchase_order WHERE no_po = ? FOR UPDATE', [$no_po])->row_array();
+			$top_row = $this->db->query('SELECT * FROM tr_top_po WHERE id = ? AND no_po = ? AND group_top = 76 FOR UPDATE',
+				[$id_top, $no_po])->row_array();
+			$value_dp = (float) ($top_row['nilai'] ?? 0);
+			$submitted = str_replace(',', '', $this->input->post('value_dp') ?? '');
+			if (!$po_row || (string) $po_row['status'] !== '2' || !$top_row
+				|| $top_row['status_bayar'] !== null || $no_surat !== $po_row['no_surat']
+				|| $currency !== ($po_row['matauang'] ?? 'IDR')
+				|| !is_numeric($submitted) || (float) $submitted !== $value_dp || $value_dp <= 0
+				|| (string) $this->input->post('po_revision') !== (string) ($po_row['revisi'] ?? '')) {
+				throw new DomainException('The PO or DP term has changed, is not approved, or is already invoiced. Reopen Receive Invoice.');
+			}
+			dp_check_duplicate($this->db, $no_po, $id_top, $number, $currency, $top_row['nilai']);
+			$po_show_tax = strtoupper(trim($po_row['show_tax'] ?? 'Y'));
+			// Handle upload file
+			$file_invoice = null;
+			if (!empty($_FILES['upload_invoice']['name'])) {
+				$upload_path = FCPATH . 'uploads/invoice_dp/';
+				if (!is_dir($upload_path)) mkdir($upload_path, 0755, true);
 
-			$config_upload = [
-				'upload_path'   => FCPATH . 'uploads/invoice_dp/',
-				'allowed_types' => '*',
-				'max_size'      => 5120,
-				'file_name'     => 'inv_dp_' . $id_top . '_' . time()
+				$config_upload = [
+					'upload_path'   => FCPATH . 'uploads/invoice_dp/',
+					'allowed_types' => '*',
+					'max_size'      => 5120,
+					'file_name'     => 'inv_dp_' . $id_top . '_' . time()
+				];
+
+				$this->load->library('upload', $config_upload);
+				$this->upload->initialize($config_upload);
+
+				if ($this->upload->do_upload('upload_invoice')) {
+					$file_invoice = $this->upload->data('file_name');
+				} else {
+					throw new DomainException('Invoice upload failed. Check the file and try again.');
+				}
+			}
+
+			if ($po_show_tax === 'N') {
+				$nilai_ppn_dp = 0;
+			} else {
+				$dpp_dp       = $value_dp * 11 / 12;
+				$nilai_ppn_dp = $dpp_dp * 0.12;
+			}
+			// jumlah_rupiah = (value_dp + nilai_ppn) × kurs
+			$jumlah_rupiah = ($value_dp + $nilai_ppn_dp) * $kurs;
+
+			// Value DP dalam IDR (value_dp × kurs, tanpa PPN)
+			// - value_dp_idr : nilai asli IDR (belum di-round) untuk kebutuhan perhitungan lanjutan
+			// - gl_value_dp  : sudah di-round, untuk kebutuhan jurnal
+			$value_dp_idr = $value_dp * $kurs;
+			$gl_value_dp  = round($value_dp_idr);
+
+			$data_insert = [
+				'tipe'                 => 'dp',
+				'no_po'                => $no_po,
+				'no_surat'             => $no_surat,
+				'id_top'               => $id_top,
+				'tipe_top'             => $top_row['group_top'],
+				'nomor_invoice'        => $number,
+				'invoice_date'         => $this->input->post('invoice_date'),
+				'invoice_date_real'    => $this->input->post('invoice_date_real') ?: null,
+				'nilai_invoice'        => $value_dp,
+				'nilai_ppn'            => $nilai_ppn_dp,
+				'gl_ppn'               => round($nilai_ppn_dp),
+				'currency'             => $currency,
+				'kurs'                 => $kurs,
+				'jumlah_rupiah'        => $jumlah_rupiah,
+				'gl_hutang_dagang'     => round($jumlah_rupiah),
+				'value_dp_idr'         => $value_dp_idr,
+				'gl_value_dp'          => $gl_value_dp,
+				'nomor_faktur_pajak'   => $this->input->post('nomor_faktur_pajak') ?: null,
+				'tanggal_faktur_pajak' => $this->input->post('tanggal_faktur_pajak') ?: null,
+				'file_invoice'         => $file_invoice,
+				'status'               => 'draft',
+				'bank'                 => $this->input->post('bank'),
+				'no_bank'              => $this->input->post('no_bank'),
+				'nm_acc_bank'          => $this->input->post('nm_acc_bank'),
+				'created_by'           => $this->auth->user_id(),
+				'created_on'           => date('Y-m-d H:i:s'),
 			];
 
-			$this->load->library('upload', $config_upload);
-			$this->upload->initialize($config_upload);
-
-			if ($this->upload->do_upload('upload_invoice')) {
-				$file_invoice = $this->upload->data('file_name');
-			} else {
-				echo json_encode(['status' => 0, 'message' => 'File upload failed: ' . $this->upload->display_errors('', '')]);
-				return;
-			}
-		}
-
-		// Helper bersihkan format angka dari autoNumeric
-		$clean = function ($val) {
-			return (float)str_replace(',', '', $val ?? '0');
-		};
-
-		// Recompute PPN server-side (anti-manipulasi), konsisten dengan tab local:
-		// DPP = value_dp × 11/12 ; nilai_ppn = DPP × 12%
-		// Hormati show_tax PO: jika 'N' maka tanpa PPN.
-		$value_dp      = $clean($this->input->post('value_dp'));
-		$po_show_tax   = strtoupper(trim($this->db->select('show_tax')->get_where('tr_purchase_order', ['no_po' => $no_po])->row()->show_tax ?? 'Y'));
-		if ($po_show_tax === 'N') {
-			$nilai_ppn_dp = 0;
-		} else {
-			$dpp_dp       = $value_dp * 11 / 12;
-			$nilai_ppn_dp = $dpp_dp * 0.12;
-		}
-		// jumlah_rupiah = (value_dp + nilai_ppn) × kurs
-		$jumlah_rupiah = ($value_dp + $nilai_ppn_dp) * $kurs;
-
-		// Value DP dalam IDR (value_dp × kurs, tanpa PPN)
-		// - value_dp_idr : nilai asli IDR (belum di-round) untuk kebutuhan perhitungan lanjutan
-		// - gl_value_dp  : sudah di-round, untuk kebutuhan jurnal
-		$value_dp_idr = $value_dp * $kurs;
-		$gl_value_dp  = round($value_dp_idr);
-
-		// Ambil data PO untuk recalculate server-side (anti manipulasi)
-		$po_row        = $this->db->get_where('tr_purchase_order', ['no_po' => $no_po])->row_array();
-		$subtotal_po   = (float)($po_row['subtotal']        ?? 0);
-		$disc_po       = (float)($po_row['nilai_disc']       ?? 0);
-		$ppn_persen_po = (float)($po_row['total_ppn_persen'] ?? 0);
-		$ppn_po        = $ppn_persen_po > 0
-			? ($subtotal_po - $disc_po) * $ppn_persen_po / 100
-			: (float)($po_row['total_ppn'] ?? 0);
-
-		// Ambil tipe_top (group_top) dari tr_top_po
-		$top_row  = $this->db->get_where('tr_top_po', ['id' => $id_top])->row_array();
-		$tipe_top = $top_row['group_top'] ?? null;
-
-		$data_insert = [
-			'tipe'                 => 'dp',
-			'no_po'                => $no_po,
-			'no_surat'             => $no_surat,
-			'id_top'               => $id_top,
-			'tipe_top'             => $tipe_top,
-			'nomor_invoice'        => $this->input->post('nomor_invoice'),
-			'invoice_date'         => $this->input->post('invoice_date'),
-			'invoice_date_real'    => $this->input->post('invoice_date_real') ?: null,
-			'nilai_invoice'        => $value_dp,
-			'nilai_ppn'            => $nilai_ppn_dp,
-			'gl_ppn'               => round($nilai_ppn_dp),
-			'currency'             => $currency,
-			'kurs'                 => $kurs,
-			'jumlah_rupiah'        => $jumlah_rupiah,
-			'gl_hutang_dagang'     => round($jumlah_rupiah),
-			'value_dp_idr'         => $value_dp_idr,
-			'gl_value_dp'          => $gl_value_dp,
-			'nomor_faktur_pajak'   => $this->input->post('nomor_faktur_pajak') ?: null,
-			'tanggal_faktur_pajak' => $this->input->post('tanggal_faktur_pajak') ?: null,
-			'file_invoice'         => $file_invoice,
-			'status'               => 'draft',
-			'bank'                 => $this->input->post('bank'),
-			'no_bank'              => $this->input->post('no_bank'),
-			'nm_acc_bank'          => $this->input->post('nm_acc_bank'),
-			'created_by'           => $this->auth->user_id(),
-			'created_on'           => date('Y-m-d H:i:s'),
-		];
-
-		$this->db->insert('tr_receive_invoice', $data_insert);
-
-		if ($this->db->affected_rows() > 0) {
+			$this->db->insert('tr_receive_invoice', $data_insert);
+			if ($this->db->affected_rows() !== 1) throw new RuntimeException('Invoice insert failed.');
 			$id_dp = $this->db->insert_id();
 			$data_insert['id'] = $id_dp;
+			$this->db->update('tr_top_po', ['status_bayar' => 'receive_invoice'], ['id' => $id_top, 'no_po' => $no_po]);
+			if ($this->db->affected_rows() !== 1) throw new RuntimeException('TOP update failed.');
 
-			// Update status_bayar pada TOP terkait menjadi 'receive_invoice'
-			$this->db->update('tr_top_po', ['status_bayar' => 'receive_invoice'], ['id' => $id_top]);
-
-			try {
-				$this->load->model('gl_interface/Gl_interface_model');
-
-				// Kode jurnal DP berbeda berdasarkan LOI PO (Import vs Lokal)
-				$loi_po = strtolower(trim($po_row['loi'] ?? ''));
-				if ($loi_po === 'import') {
-					$action_jurnal = 'save_dp_import';
-				} else {
-					$action_jurnal = 'save_dp_local';
-				}
-
-				$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Purchase Order Payment', 'action' => $action_jurnal])->row();
-				$kode_jurnal = $mapping ? $mapping->kode_master_jurnal : 'JV004'; // fallback
-				$this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $data_insert);
-			} catch (Exception $e) {
-				log_message('error', 'Generate jurnal DP failed: ' . $e->getMessage());
-			}
-
-			// Auto-ajukan request payment (menggantikan proses "Ajukan" manual)
-			$this->_auto_request_payment($id_dp, 'dp');
-
-			$getPo = $this->db->get_where('tr_purchase_order', ['no_po' => $no_po])->row_array();
-			$no_surat_disp = (!empty($getPo['no_surat'])) ? $getPo['no_surat'] : $no_po;
-
-			write_log('Purchase Order Payment', 'Save Invoice DP', 'Invoice DP berhasil disimpan & diajukan untuk PO: ' . $no_surat_disp, $data_insert, null, 1);
-			if (ob_get_length()) ob_clean();
-			header('Content-Type: application/json');
-			echo json_encode(['status' => 1, 'message' => 'DP Invoice saved & submitted successfully.']);
-		} else {
-			$getPo = $this->db->get_where('tr_purchase_order', ['no_po' => $no_po])->row_array();
-			$no_surat_disp = (!empty($getPo['no_surat'])) ? $getPo['no_surat'] : $no_po;
-
-			write_log('Purchase Order Payment', 'Save Invoice DP', 'Gagal menyimpan invoice DP untuk PO: ' . $no_surat_disp, $data_insert, null, 0);
-			if (ob_get_length()) ob_clean();
-			header('Content-Type: application/json');
-			echo json_encode(['status' => 0, 'message' => 'Failed to save data.']);
+			$this->load->model('gl_interface/Gl_interface_model');
+			$action = strtolower(trim($po_row['loi'] ?? '')) === 'import' ? 'save_dp_import' : 'save_dp_local';
+			$journal = $this->create_invoice_journal($data_insert, $id_dp, $po_row, $action);
+			$result = $this->_auto_request_payment($id_dp, 'dp');
+			if (!$result['status']) throw new DomainException($result['message']);
+			if (!$this->db->trans_status() || !$this->db->trans_commit()) throw new RuntimeException('DP commit failed.');
+		} catch (Throwable $e) {
+			$this->db->trans_rollback();
+			if ($file_invoice) unlink($upload_path . $file_invoice);
+			log_message('error', 'DP invoice save failed: ' . $e->getMessage());
+			$message = $e instanceof DomainException ? $e->getMessage() : 'Failed to save the DP invoice.';
+			write_log('Purchase Order Payment', 'Save Invoice DP', 'DP invoice failed: ' . $no_surat, ['error' => $message], null, 0);
+			echo json_encode(['status' => 0, 'message' => $message]);
+			return;
+		} finally {
+			$this->db->db_debug = $debug;
 		}
+		write_log('Purchase Order Payment', 'Save Invoice DP', 'DP invoice submitted: ' . $no_surat, [
+			'old' => $top_row, 'new' => array_replace($top_row, ['status_bayar' => 'receive_invoice']),
+			'detail_changes' => ['Receive invoice ID' => ['old' => null, 'new' => $id_dp],
+				'GL Interface ID' => ['old' => null, 'new' => $journal]]
+		], null, 1);
+		echo json_encode(['status' => 1, 'message' => 'DP Invoice saved & submitted successfully.']);
 	}
 
 	private function ceil_away_from_zero($val)
@@ -639,39 +621,68 @@ class Purchase_order_payment extends Admin_Controller
 		// echo '</pre>';
 		// die;
 
-		$this->db->insert('tr_receive_invoice', $data_insert);
-
-		if ($this->db->affected_rows() > 0) {
-			$id_receive = $this->db->insert_id();
-
-			try {
-				$this->load->model('gl_interface/Gl_interface_model');
-				$data_source = $data_insert;
-				$data_source['tanggal'] = date('Y-m-d');
-				$data_source['id'] = $id_receive; // Set id untuk generate jurnal jika diperlukan
-				$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Purchase Order Payment', 'action' => 'save_import'])->row();
-				$kode_jurnal = $mapping ? $mapping->kode_master_jurnal : 'JV007'; // fallback
-				$this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $data_source);
-			} catch (Exception $e) {
-				log_message('error', 'Generate jurnal invoice import failed: ' . $e->getMessage());
-			}
-
-			// Auto-ajukan request payment (menggantikan proses "Ajukan" manual)
-			$this->_auto_request_payment($id_receive, 'import');
-
-			write_log('Purchase Order Payment', 'Save Invoice Import', 'Invoice Import berhasil disimpan & diajukan untuk ROS: ' . $id_ros, $data_insert, null, 1);
-			if (ob_get_length()) ob_clean();
-			header('Content-Type: application/json');
-			echo json_encode(['status' => 1, 'message' => 'Import Invoice saved & submitted successfully.']);
-		} else {
-			write_log('Purchase Order Payment', 'Save Invoice Import', 'Gagal menyimpan invoice import untuk ROS: ' . $id_ros, $data_insert, null, 0);
-			if (ob_get_length()) ob_clean();
-			header('Content-Type: application/json');
-			echo json_encode(['status' => 0, 'message' => 'Failed to save data.']);
-		}
+		$this->save_balance_invoice($data_insert);
 	}
 
-	// function _generate_jurnal_invoice_import dihapus karena sudah digantikan dengan generate_jurnal_dari_template('JV007')
+	private function create_invoice_journal(array $invoice, $id, array $po, $action)
+	{
+		$this->load->model('gl_interface/Gl_interface_model');
+		$supplier = $this->db->get_where('new_supplier', ['kode_supplier' => $po['id_suplier']])->row();
+		return $this->Gl_interface_model->mapped_journal('Purchase Order Payment', $action, $invoice + [
+			'id' => $id, 'id_receive_invoice' => $id,
+			'id_supplier' => $po['id_suplier'], 'nm_supplier' => $supplier->nama ?? '',
+			'no_request' => $invoice['id_ros'] ?? $invoice['id_incoming'] ?? null,
+		]);
+	}
+
+	private function save_balance_invoice(array $invoice)
+	{
+		$type = $invoice['tipe'];
+		$import = $type === 'import';
+		$key = $import ? 'id_ros' : 'id_incoming';
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
+		try {
+			if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
+			$po = $this->db->query('SELECT * FROM tr_purchase_order WHERE no_po = ? FOR UPDATE', [$invoice['no_po']])->row_array();
+			$query = $import
+				? "SELECT gl_unbill AS amount FROM tr_ros_header WHERE id = ? AND no_po = ? AND status = '1' FOR UPDATE"
+				: "SELECT gl_unbill_from_ros AS amount FROM tr_incoming_header WHERE kode_trans = ? AND no_po = ? AND status = 'finalized' FOR UPDATE";
+			$source = $this->db->query($query, [$invoice[$key], $invoice['no_po']])->row_array();
+			if (!$po || !$source || !$invoice[$key] || $po['no_surat'] !== $invoice['no_surat']
+				|| strtolower((string) $po['loi']) !== ($import ? 'import' : 'lokal')
+				|| $source['amount'] != $invoice['gl_unbill']) {
+				throw new DomainException('Invoice source changed or is not final. Reopen Receive Invoice.');
+			}
+			if ($this->db->query("SELECT id FROM tr_receive_invoice WHERE tipe = ? AND $key = ? FOR UPDATE",
+				[$type, $invoice[$key]])->num_rows()) {
+				throw new DomainException('This document already has an invoice.');
+			}
+			if (!$this->db->insert('tr_receive_invoice', $invoice)) throw new RuntimeException('Invoice insert failed.');
+			$id = $this->db->insert_id();
+			$journal = $this->create_invoice_journal($invoice, $id, $po, 'save_' . $type);
+			$result = $this->_auto_request_payment($id, $type);
+			if (!$result['status']) throw new DomainException($result['message']);
+			if (!$this->db->trans_status() || !$this->db->trans_commit()) throw new RuntimeException('Invoice commit failed.');
+		} catch (Throwable $e) {
+			$this->db->trans_rollback();
+			if ($invoice['file_invoice']) {
+				$path = FCPATH . 'uploads/invoice_il/' . basename($invoice['file_invoice']);
+				if (is_file($path)) unlink($path);
+			}
+			log_message('error', 'Receive Invoice: ' . $e->getMessage());
+			$msg = $e instanceof DomainException ? $e->getMessage() : 'Invoice, journal and payment request could not be saved.';
+			write_log('Purchase Order Payment', 'Save Invoice', 'Invoice failed: ' . $invoice['no_surat'], ['error' => $msg], null, 0);
+			echo json_encode(['status' => 0, 'message' => $msg]);
+			return;
+		} finally {
+			$this->db->db_debug = $debug;
+		}
+		$invoice['status'] = 'request payment';
+		write_log('Purchase Order Payment', 'Save Invoice ' . ucfirst($type), 'Invoice submitted: ' . $invoice['no_surat'],
+			$invoice + ['id' => $id, 'id_gl_interface' => $journal], null, 1);
+		echo json_encode(['status' => 1, 'message' => 'Invoice saved and submitted successfully.']);
+	}
 
 	public function save_local()
 	{
@@ -809,36 +820,7 @@ class Purchase_order_payment extends Admin_Controller
 			'created_on'           => date('Y-m-d H:i:s'),
 		];
 
-		$this->db->insert('tr_receive_invoice', $data_insert);
-
-		if ($this->db->affected_rows() > 0) {
-			$id_receive = $this->db->insert_id();
-
-			try {
-				$this->load->model('gl_interface/Gl_interface_model');
-				$data_source = $data_insert;
-				$data_source['tanggal'] = date('Y-m-d');
-				$data_source['id'] = $id_receive;
-				$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Purchase Order Payment', 'action' => 'save_local'])->row();
-				$kode_jurnal = $mapping ? $mapping->kode_master_jurnal : 'JV009'; // fallback
-				$this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $data_source);
-			} catch (Exception $e) {
-				log_message('error', 'Generate jurnal invoice local failed: ' . $e->getMessage());
-			}
-
-			// Auto-ajukan request payment (menggantikan proses "Ajukan" manual)
-			$this->_auto_request_payment($id_receive, 'local');
-
-			write_log('Purchase Order Payment', 'Save Invoice Local', 'Invoice Local berhasil disimpan & diajukan untuk Incoming: ' . $id_incoming, $data_insert, null, 1);
-			if (ob_get_length()) ob_clean();
-			header('Content-Type: application/json');
-			echo json_encode(['status' => 1, 'message' => 'Local Invoice saved & submitted successfully.']);
-		} else {
-			write_log('Purchase Order Payment', 'Save Invoice Local', 'Gagal menyimpan invoice local untuk Incoming: ' . $id_incoming, $data_insert, null, 0);
-			if (ob_get_length()) ob_clean();
-			header('Content-Type: application/json');
-			echo json_encode(['status' => 0, 'message' => 'Failed to save data.']);
-		}
+		$this->save_balance_invoice($data_insert);
 	}
 
 	// ─────────────────────────────────────────────
@@ -950,8 +932,8 @@ class Purchase_order_payment extends Admin_Controller
 		$this->db->from('tr_purchase_order a');
 		$this->db->join('new_supplier c', 'c.kode_supplier = a.id_suplier', 'left');
 		$this->db->join('tr_top_po e', 'e.no_po = a.no_po');
-		$this->db->join('tr_receive_invoice rid', "rid.id_top = e.id AND rid.tipe = 'dp'", 'left');
-		$this->db->join('request_payment rp', "rp.no_doc = rid.id AND rp.tipe = 'invoice_dp'", 'left');
+		$this->db->join('tr_receive_invoice rid', "rid.id_top = e.id AND rid.no_po = a.no_po AND rid.tipe = 'dp'", 'left');
+		$this->db->join('request_payment rp', "rp.ids = rid.id AND rp.no_doc = a.no_po AND rp.tipe = 'invoice_dp'", 'left');
 		$this->db->join('payment_approve pa', "pa.id_payment = rid.no_po AND pa.tipe = 'invoice_dp'", 'left');
 		$this->db->where('e.group_top', 76);
 		$this->db->where('a.status', '2');
@@ -985,7 +967,7 @@ class Purchase_order_payment extends Admin_Controller
 		$this->db->join('new_supplier c', 'c.kode_supplier = a.id_suplier', 'left');
 		$this->db->join('tr_top_po e', 'e.no_po = a.no_po AND e.group_top = 101', 'left');
 		$this->db->join('tr_receive_invoice ril', "ril.id_ros = rh.id AND ril.tipe = 'import'", 'left');
-		$this->db->join('request_payment rp', "rp.no_doc = a.no_po AND rp.tipe = 'invoice_import'", 'left');
+		$this->db->join('request_payment rp', "rp.ids = ril.id AND rp.no_doc = a.no_po AND rp.tipe = 'invoice_import'", 'left');
 		$this->db->join('payment_approve pa', "pa.id_payment = ril.no_po AND pa.tipe = 'invoice_import'", 'left');
 		$this->db->where('a.loi', 'Import');
 		$this->db->where('rh.status', 1);
@@ -1034,7 +1016,7 @@ class Purchase_order_payment extends Admin_Controller
 		$this->db->join('new_supplier c', 'c.kode_supplier = a.id_suplier', 'left');
 		$this->db->join('tr_top_po e', 'e.no_po = a.no_po AND e.group_top = 101', 'left');
 		$this->db->join('tr_receive_invoice ril', "ril.id_incoming = ih.kode_trans AND ril.tipe = 'local'", 'left');
-		$this->db->join('request_payment rp', "rp.no_doc = ril.id AND rp.tipe = 'invoice_local'", 'left');
+		$this->db->join('request_payment rp', "rp.ids = ril.id AND rp.no_doc = a.no_po AND rp.tipe = 'invoice_local'", 'left');
 		$this->db->join('payment_approve pa', "pa.id_payment = ril.no_po AND pa.tipe = 'invoice_local'", 'left');
 		$this->db->where('a.loi', 'Lokal');
 		$this->db->where('ih.status', 'finalized');
@@ -3307,7 +3289,26 @@ class Purchase_order_payment extends Admin_Controller
 
 		// Tentukan tipe_rp berdasarkan tipe
 		if ($tipe === 'dp') {
-			$tipe_rp       = 'invoice_dp';
+			$this->load->helper('dp_invoice');
+			$this->db->trans_begin();
+			try {
+				$po = $this->db->select('no_po')->get_where('tr_receive_invoice', ['id' => $id_receive])->row();
+				$old = dp_lock_invoice($this->db, $id_receive, $po->no_po ?? '');
+				if ($old['status'] !== 'draft' || (string) $old['po_status'] !== '2') {
+					throw new DomainException('Only draft invoices on approved POs can be submitted.');
+				}
+				$result = $this->_auto_request_payment($id_receive, 'dp');
+				if (!$result['status']) throw new DomainException($result['message']);
+				if (!$this->db->trans_status() || !$this->db->trans_commit()) throw new RuntimeException();
+			} catch (Throwable $e) {
+				$this->db->trans_rollback();
+				echo json_encode(['status' => 0, 'message' => $e instanceof DomainException ? $e->getMessage() : 'Payment submission failed.']);
+				return;
+			}
+			write_log('Purchase Order Payment', 'Edit', 'DP submitted: ' . $old['no_surat'],
+				['old' => $old, 'new' => array_replace($old, ['status' => 'request payment'])], null, 1);
+			echo json_encode($result);
+			return;
 		} elseif ($tipe === 'import') {
 			$tipe_rp       = 'invoice_import';
 		} elseif ($tipe === 'local') {
@@ -3319,7 +3320,7 @@ class Purchase_order_payment extends Admin_Controller
 
 		// Cek data exist
 		$data = $this->db->get_where($tabel_receive, ['id' => $id_receive])->row_array();
-		if (empty($data)) {
+		if (empty($data) || $data['tipe'] !== $tipe) {
 			echo json_encode(['status' => 0, 'message' => 'Invoice data not found.']);
 			return;
 		}
@@ -3518,9 +3519,8 @@ class Purchase_order_payment extends Admin_Controller
 
 		// Validate COA dari DBACC
 		$coa_names = [];
-		$db_acc = $this->load->database('accounting', TRUE);
 		foreach ($coa as $key => $no_perkiraan) {
-			$row = $db_acc->get_where('coa_master', ['no_perkiraan' => $no_perkiraan])->row();
+			$row = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $no_perkiraan])->row();
 			$coa_names[$key] = (!empty($row)) ? $row->nama : $no_perkiraan;
 		}
 
@@ -3589,10 +3589,9 @@ class Purchase_order_payment extends Admin_Controller
 
 	private function _generate_nomor_jv_dp()
 	{
-		$db_acc = $this->load->database('accounting', TRUE);
 
-		$cabang = $db_acc->query(
-			"SELECT nomorJC FROM pastibisa_tb_cabang WHERE nocab = '101' LIMIT 1 FOR UPDATE"
+		$cabang = $this->db->query(
+			"SELECT nomorJC FROM acc_pastibisa_tb_cabang WHERE nocab = '101' LIMIT 1 FOR UPDATE"
 		)->row();
 
 		if (empty($cabang)) {
@@ -3603,8 +3602,8 @@ class Purchase_order_payment extends Admin_Controller
 		$nomor_urut = (int) $cabang->nomorJC + 1;
 		$nomor_jv   = '101-AJV' . date('ym') . $nomor_urut;
 
-		$db_acc->query(
-			"UPDATE pastibisa_tb_cabang SET nomorJC = nomorJC + 1 WHERE nocab = '101'"
+		$this->db->query(
+			"UPDATE acc_pastibisa_tb_cabang SET nomorJC = nomorJC + 1 WHERE nocab = '101'"
 		);
 
 		return $nomor_jv;

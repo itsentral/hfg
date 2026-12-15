@@ -74,7 +74,7 @@ class Budget_periodik_model extends BF_Model
 		$this->db->select('a.*, b.nama as nm_dept, c.nama as nama_perkiraan');
 		$this->db->from($this->table_name . ' a');
 		$this->db->join('ms_department b', 'a.departement=b.id', 'left');
-		$this->db->join(DBACC . '.coa_master  c', 'a.coa=c.no_perkiraan', 'left');
+		$this->db->join('acc_master_coa  c', 'a.coa=c.no_perkiraan', 'left');
 		if ($key != '') $this->db->where('a.departement', $key);
 		$this->db->order_by('a.coa asc,a.nama');
 		$query = $this->db->get();
@@ -89,7 +89,7 @@ class Budget_periodik_model extends BF_Model
 		$this->db->select('a.*, b.nama as nm_dept, c.nama as nama_perkiraan');
 		$this->db->from($this->table_name . ' a');
 		$this->db->join('ms_department b', 'a.departement=b.id', 'left');
-		$this->db->join(DBACC . '.coa_master c', 'a.coa=c.no_perkiraan', 'left');
+		$this->db->join('acc_master_coa c', 'a.coa=c.no_perkiraan', 'left');
 		if ($divisi != '') $this->db->where('a.departement', $divisi);
 		$this->db->order_by('a.coa', 'asc');
 		$query = $this->db->get();

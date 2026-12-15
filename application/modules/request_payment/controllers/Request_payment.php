@@ -470,7 +470,7 @@ class Request_payment extends Admin_Controller
 			$no_coa_bank = $no_coa_bank[0];
 
 			$kode_bank = '';
-			$get_kode_bank = $this->db->get_where(DBACC . '.coa_master', ['no_perkiraan' => $no_coa_bank])->row();
+			$get_kode_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $no_coa_bank])->row();
 			if (!empty($get_kode_bank)) {
 				$kode_bank = $get_kode_bank->kode_bank;
 			}
@@ -522,7 +522,7 @@ class Request_payment extends Admin_Controller
 			$no_coa_bank = $no_coa_bank[0];
 
 			$kode_bank = '';
-			$get_kode_bank = $this->db->get_where(DBACC . '.coa_master', ['no_perkiraan' => $no_coa_bank])->row();
+			$get_kode_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $no_coa_bank])->row();
 			if (!empty($get_kode_bank)) {
 				$kode_bank = $get_kode_bank->kode_bank;
 			}
@@ -622,6 +622,42 @@ class Request_payment extends Admin_Controller
 		echo json_encode($hasil);
 	}
 
+	// Called after trans_begin. Never resolve a DP by PO alone (a PO may have several terms).
+	private function validate_dp_step($id, $stage, $post = [])
+	{
+		try {
+			$this->load->helper('dp_invoice');
+			$row = $this->db->query("SELECT * FROM request_payment WHERE id = ? AND tipe = 'invoice_dp' FOR UPDATE", [$id])->row_array();
+			$expected = $stage === 'submit' ? 'open' : 'approve checker';
+			if (!$row || $row['status'] !== $expected || !empty($row['app_management'])
+				|| ($stage === 'management') !== !empty($row['app_checker'])) {
+				throw new DomainException('This payment request has changed. Reload the list.');
+			}
+			if ($stage !== 'submit') {
+				$items = array_values($post['item'] ?? []);
+				if (($post['no_doc'] ?? '') !== $row['no_doc'] || (string) ($post['id'] ?? '') !== (string) $row['ids']
+					|| count($items) !== 1 || (string) ($items[0]['id'] ?? '') !== (string) $row['ids']) {
+					throw new DomainException('The selected invoice does not match this payment request.');
+				}
+			}
+			$invoice = dp_lock_invoice($this->db, $row['ids'], $row['no_doc']);
+			$invoiceStatus = $stage === 'management' ? 'approve checker' : 'request payment';
+			if ($invoice['status'] !== $invoiceStatus || (string) $invoice['po_status'] !== '2'
+				|| $invoice['currency'] !== $row['currency']
+				|| abs((float) $row['jumlah'] - $invoice['nilai_invoice'] - $invoice['nilai_ppn']) > 0.0001
+				|| $this->db->query("SELECT id FROM request_payment WHERE tipe = 'invoice_dp' AND ids = ? AND id <> ? AND status <> 'reject' FOR UPDATE",
+					[$row['ids'], $id])->num_rows()) {
+				throw new DomainException('Check the PO, invoice, amount and other payment requests before continuing.');
+			}
+			return $row;
+		} catch (Throwable $e) {
+			$this->db->trans_rollback();
+			$msg = $e instanceof DomainException ? $e->getMessage() : 'Could not validate the DP request.';
+			echo json_encode(['save' => false, 'status' => 0, 'msg' => $msg, 'pesan' => $msg]);
+			return false;
+		}
+	}
+
 	public function save_approval()
 	{
 		if (!has_permission('Approval_Request_Payment_Management.Manage') && !has_permission($this->managePermission)) {
@@ -658,6 +694,11 @@ class Request_payment extends Admin_Controller
 			exit;
 		}
 
+		if (($header['tipe'] === 'invoice_dp' || $Data['tipe'] === 'invoice_dp') && $header['tipe'] !== $Data['tipe']) {
+			echo json_encode(['save' => false, 'pesan' => 'The request type has changed. Reload the list.']);
+			return;
+		}
+
 		$no_coa_bank = explode(' - ', $header['bank_name'] ?? '');
 		$no_coa_bank = $no_coa_bank[0] ?? '';
 
@@ -666,7 +707,7 @@ class Request_payment extends Admin_Controller
 			// Untuk invoice PO & Document Import (ROS), skip COA lookup — gunakan kode_bank kosong
 			$kode_bank = '';
 		} else {
-			$get_kode_bank = $this->db->get_where(DBACC . '.coa_master', ['no_perkiraan' => $no_coa_bank])->row();
+			$get_kode_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $no_coa_bank])->row();
 			if (!empty($get_kode_bank)) {
 				$kode_bank = $get_kode_bank->kode_bank;
 			}
@@ -979,10 +1020,13 @@ class Request_payment extends Admin_Controller
 			}
 		}
 
-		$header['jumlah'] 	= array_sum($Harga ?? []);
-		$header['status'] = '1';
 
 		$this->db->trans_begin();
+
+		if ($Data['tipe'] === 'invoice_dp') {
+			$header = $this->validate_dp_step($Data['req_payment_id'] ?? 0, 'management', $Data);
+			if (!$header) return;
+		}
 
 		// Update request_payment menjadi approve management
 		$update_req = [
@@ -1048,11 +1092,11 @@ class Request_payment extends Admin_Controller
 		if ($this->db->trans_status() === FALSE) {
 			$this->db->trans_rollback();
 			$result = false;
-			write_log('Request Payment', 'Edit', 'Approve management failed: ' . ($Data['no_doc'] ?? ''), ['no_doc' => $Data['no_doc'] ?? '', 'tipe' => $Data['tipe'] ?? ''], null, 0);
+			write_log('Request Payment', 'Edit', 'Approve management failed: ' . (($header['no_surat'] ?? '') ?: ($Data['no_doc'] ?? '')), ['no_doc' => $Data['no_doc'] ?? '', 'tipe' => $Data['tipe'] ?? ''], null, 0);
 		} else {
 			$this->db->trans_commit();
 			$result = true;
-			write_log('Request Payment', 'Edit', 'Approve management success: ' . ($Data['no_doc'] ?? ''), ['old' => $header, 'new' => array_merge($header, $update_req)], null, 1);
+			write_log('Request Payment', 'Edit', 'Approve management success: ' . (($header['no_surat'] ?? '') ?: ($Data['no_doc'] ?? '')), ['old' => $header, 'new' => array_merge($header, $update_req)], null, 1);
 		}
 		$param = array(
 			'save' => $result
@@ -1070,8 +1114,19 @@ class Request_payment extends Admin_Controller
 
 		$this->db->trans_begin();
 
+		if ($post['tipe'] === 'invoice_dp') {
+			$before = $this->validate_dp_step($post['req_payment_id'] ?? 0, 'checker', $post);
+			if (!$before) return;
+		}
 		// Update 1x saja berdasarkan req_payment_id
 		if (!empty($post['req_payment_id'])) {
+			if ($post['tipe'] !== 'invoice_dp' && $this->db->get_where('request_payment', [
+				'id' => $post['req_payment_id'], 'tipe' => 'invoice_dp'
+			])->num_rows()) {
+				$this->db->trans_rollback();
+				echo json_encode(['save' => false, 'pesan' => 'The request type has changed. Reload the list.']);
+				return;
+			}
 			$this->db->update('request_payment', [
 				'app_checker' => 1,
 				'status' => 'approve checker',
@@ -1085,7 +1140,7 @@ class Request_payment extends Admin_Controller
 			$this->db->group_start()
 				->where('app_checker', null)
 				->or_where('app_checker', '')
-				->group_end();
+				->group_end()->where('tipe !=', 'invoice_dp');
 			$this->db->update('request_payment', [
 				'app_checker' => 1,
 				'app_checker_by' => $this->auth->user_id(),
@@ -1141,7 +1196,9 @@ class Request_payment extends Admin_Controller
 		} else {
 			$this->db->trans_commit();
 			$result = true;
-			write_log('Request Payment', 'Edit', 'Approve checker success: ' . ($post['no_doc'] ?? ''), ['req_payment_id' => $post['req_payment_id'] ?? null, 'no_doc' => $post['no_doc'] ?? '', 'tipe' => $post['tipe'] ?? ''], null, 1);
+			write_log('Request Payment', 'Edit', 'Approve checker success: ' . ($before['no_surat'] ?? $post['no_doc'] ?? ''), isset($before)
+				? ['old' => $before, 'new' => array_replace($before, ['app_checker' => 1])]
+				: ['req_payment_id' => $post['req_payment_id'] ?? null, 'no_doc' => $post['no_doc'] ?? '', 'tipe' => $post['tipe'] ?? ''], null, 1);
 		}
 		$param = array(
 			'save' => $result
@@ -1223,7 +1280,7 @@ class Request_payment extends Admin_Controller
 
 					if ($tipe[$keys] == 'transportasi') {
 						$coa = '';
-						$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='" . $tipe[$keys] . "'")->row();
+						$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='" . $tipe[$keys] . "'")->row();
 						if (!empty($rec)) {
 							$coa = $rec->no_perkiraan;
 						}
@@ -1242,7 +1299,7 @@ class Request_payment extends Admin_Controller
 						);
 						if ($bank_admin[$keys] > 0) {
 							$coa = '';
-							$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
+							$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
 							if (!empty($rec)) {
 								$coa = $rec->no_perkiraan;
 							}
@@ -1263,7 +1320,7 @@ class Request_payment extends Admin_Controller
 					}
 					if ($tipe[$keys] == 'kasbon') {
 						$coa = '';
-						$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='" . $tipe[$keys] . "'")->row();
+						$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='" . $tipe[$keys] . "'")->row();
 						if (!empty($rec)) {
 							$coa = $rec->no_perkiraan;
 						}
@@ -1281,7 +1338,7 @@ class Request_payment extends Admin_Controller
 							'nocust' => $nama[$keys]
 						);
 						if ($bank_admin[$keys] > 0) {
-							$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
+							$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
 							$det_Jurnaltes1[] = array(
 								'nomor' => $nomor_jurnal,
 								'tanggal' => $payment_date,
@@ -1336,7 +1393,7 @@ class Request_payment extends Admin_Controller
 						}
 						if ($bank_admin[$keys] > 0) {
 							$coa = '';
-							$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
+							$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
 							if (!empty($rec)) {
 								$coa = $rec->no_perkiraan;
 							}
@@ -1358,7 +1415,7 @@ class Request_payment extends Admin_Controller
 
 					if ($tipe[$keys] == 'nonpo') {
 						$coa = '';
-						$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='" . $tipe[$keys] . "'")->row();
+						$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='" . $tipe[$keys] . "'")->row();
 						if (!empty($rec)) {
 							$coa = $rec->no_perkiraan;
 						}
@@ -1377,7 +1434,7 @@ class Request_payment extends Admin_Controller
 						);
 						if ($bank_admin[$keys] > 0) {
 							$coa = '';
-							$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
+							$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
 							if (!empty($rec)) {
 								$coa = $rec->no_perkiraan;
 							}
@@ -1418,7 +1475,7 @@ class Request_payment extends Admin_Controller
 						);
 						if ($bank_admin[$keys] > 0) {
 							$coa = '';
-							$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
+							$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
 							if (!empty($rec)) {
 								$coa = $rec->no_perkiraan;
 							}
@@ -1454,7 +1511,7 @@ class Request_payment extends Admin_Controller
 						'nocust' => $nama[$keys]
 					);
 					if ($bank_admin[$keys] > 0) {
-						$rec = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
+						$rec = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and menu='admin'")->row();
 						$det_Jurnaltes1[] = array(
 							'nomor' => $nomor_jurnal,
 							'tanggal' => $payment_date,
@@ -1473,7 +1530,7 @@ class Request_payment extends Admin_Controller
 			}
 
 			// print_r($det_Jurnaltes1);
-			$this->db->insert_batch('jurnal', $det_Jurnaltes1);
+			$this->db->insert_batch('jurnaltras', $det_Jurnaltes1);
 		}
 
 		if ($this->db->trans_status() === FALSE) {
@@ -1500,8 +1557,10 @@ class Request_payment extends Admin_Controller
 	}
 	public function view_jurnal($id)
 	{
-		$data = $this->db->query("select * from jurnal where nomor='" . $id . "' order by kredit,debet,no_perkiraan")->result();
-		$data_coa = $this->All_model->GetCoaCombo();
+		$data = array_map(static function (array $row) { return (object) $row; }, $this->Request_payment_model->get_payment_journal_rows($id));
+		$this->load->model('accounting/acc_coa_model');
+		$this->load->model('accounting/acc_jurnal_umum_model');
+		$data_coa = $this->acc_jurnal_umum_model->get_coa_options($this->acc_coa_model->get_kdcab());
 		$results = $this->Request_payment_model->GetListDataPayment('status=1');
 		$this->template->set('data', $data);
 		$this->template->set('datacoa', $data_coa);
@@ -1512,8 +1571,10 @@ class Request_payment extends Admin_Controller
 	}
 	public function edit_jurnal($id)
 	{
-		$data = $this->db->query("select * from jurnal where nomor='" . $id . "' order by kredit,debet,no_perkiraan")->result();
-		$data_coa = $this->All_model->GetCoaCombo();
+		$data = array_map(static function (array $row) { return (object) $row; }, $this->Request_payment_model->get_payment_journal_rows($id));
+		$this->load->model('accounting/acc_coa_model');
+		$this->load->model('accounting/acc_jurnal_umum_model');
+		$data_coa = $this->acc_jurnal_umum_model->get_coa_options($this->acc_coa_model->get_kdcab());
 		$results = $this->Request_payment_model->GetListDataPayment('status=1');
 		$this->template->set('data', $data);
 		$this->template->set('datacoa', $data_coa);
@@ -1523,81 +1584,75 @@ class Request_payment extends Admin_Controller
 	}
 	public function jurnal_save()
 	{
-		$id = $this->input->post("id");
-		$no_perkiraan = $this->input->post("no_perkiraan");
-		$keterangan = $this->input->post("keterangan");
-		$debet = $this->input->post("debet");
-		$kredit = $this->input->post("kredit");
-
-		$tanggal		= $this->input->post('tanggal');
-		$tipe			= $this->input->post('tipe');
-		$no_reff        = $this->input->post('no_reff');
-		$no_request		= $this->input->post('no_request');
-		$jenis_jurnal	= $this->input->post('jenis_jurnal');
-		$nocust         = $this->input->post('nocust');
-		$total			= 0;
-		$total_po		= $this->input->post('total_po');
-		$Bln 			= substr((string) $tanggal, 5, 2);
-		$Thn 			= substr((string) $tanggal, 0, 4);
-		$Nomor_JV = $this->Jurnal_model->get_no_buk('101');
-		$session = $this->session->userdata('app_session');
-		$data_session	= $this->session->userdata;
-
-		$this->db->trans_begin();
-		for ($i = 0; $i < count($id ?? []); $i++) {
-			$dataheader =  array(
-				'stspos' => "1",
-				'no_perkiraan' => $no_perkiraan[$i],
-				'keterangan' => $keterangan[$i],
-				'debet' => $debet[$i],
-				'kredit' => $kredit[$i]
-			);
-			$total = ($total + $debet[$i]);
-			$this->All_model->DataUpdate('jurnal', $dataheader, array('id' => $id[$i]));
-
-			$datadetail = array(
-				'tipe'        	=> $tipe,
-				'nomor'       	=> $Nomor_JV,
-				'tanggal'     	=> $tanggal,
-				'no_reff'     	=> $no_reff,
-				'no_perkiraan'	=> $no_perkiraan[$i],
-				'keterangan' 	=> $keterangan[$i],
-				'debet' 		=> $debet[$i],
-				'kredit' 		=> $kredit[$i]
-			);
-			$this->db->insert(DBACC . '.jurnal', $datadetail);
+		$this->auth->restrict('Payment_Jurnal.Manage');
+		$number = $this->input->post('nomor');
+		$ids = $this->input->post('id');
+		$accounts = $this->input->post('no_perkiraan');
+		$descriptions = $this->input->post('keterangan');
+		$debits = $this->input->post('debet');
+		$credits = $this->input->post('kredit');
+		$result = ['save' => false, 'pesan' => 'Invalid payment journal.'];
+		if (!is_string($number) || $number === '' || !is_array($ids) || !$ids
+			|| !is_array($accounts) || !is_array($descriptions) || !is_array($debits) || !is_array($credits)) {
+			return $this->payment_journal_response($result);
 		}
 
-		$keterangan	= 'Payment';
-		$dataJVhead = array(
-			'nomor' 	    	=> $Nomor_JV,
-			'tgl'	         	=> $tanggal,
-			'jml'	            => $total,
-			'kdcab'				=> '101',
-			'jenis_reff'	    => 'BUK',
-			'no_reff' 		    => $no_reff,
-			'jenis_ap'			=> 'V',
-			'note'				=> $keterangan,
-			'user_id'			=> $this->auth->user_name(),
-			'ho_valid'			=> '',
-			'batal'			    => '0'
-		);
-		$this->db->insert(DBACC . '.japh', $dataJVhead);
-		$Qry_Update_Cabang_acc	 = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nobuk=nobuk + 1 WHERE nocab='101'";
-		$this->db->query($Qry_Update_Cabang_acc);
-
-		$this->db->trans_complete();
-		if ($this->db->trans_status()) {
-			$this->db->trans_commit();
-			$result         = TRUE;
-		} else {
-			$this->db->trans_rollback();
-			$result = FALSE;
+		$lock = 'acc_request_payment_' . substr(hash('sha256', $number), 0, 24);
+		$acquired = $this->db->query('SELECT GET_LOCK(?, 10) AS acquired', [$lock])->row();
+		if (!$acquired || (int) $acquired->acquired !== 1) {
+			return $this->payment_journal_response(['save' => false, 'pesan' => 'Payment journal is being processed.']);
 		}
-		$param = array(
-			'save' => $result
-		);
-		echo json_encode($param);
+		try {
+			$source = $this->Request_payment_model->get_payment_journal_rows($number);
+			if (count($source) !== count($ids)) {
+				return $this->payment_journal_response($result);
+			}
+			$byId = array_column($source, null, 'id');
+			$details = [];
+			foreach ($ids as $index => $id) {
+				if (!is_scalar($id) || !isset($byId[$id]) || $byId[$id]['tipe'] !== 'BUK'
+					|| (string) $byId[$id]['stspos'] === '1'
+					|| !is_scalar($accounts[$index] ?? null) || !is_scalar($descriptions[$index] ?? null)
+					|| !is_numeric($debits[$index] ?? null) || !is_numeric($credits[$index] ?? null)) {
+					return $this->payment_journal_response($result);
+				}
+				$details[] = [
+					'no_perkiraan' => $accounts[$index], 'keterangan' => $descriptions[$index],
+					'debet' => $debits[$index], 'kredit' => $credits[$index],
+					'no_reff' => $byId[$id]['no_reff'], 'no_request' => $id,
+				];
+				unset($byId[$id]);
+			}
+
+			$draftNumber = 'GL-RP-' . substr(hash('sha256', $number), 0, 13);
+			$this->load->model('gl_interface/Gl_interface_model');
+			$this->load->model('gl_interface/Gl_interface_posting_model', 'gl_posting');
+			$this->db->trans_start();
+			$draft = $this->db->query('SELECT id FROM gl_interface WHERE nomor = ? FOR UPDATE', [$draftNumber])->row_array();
+			if ($draft) {
+				$idGl = $draft['id'];
+				$this->db->where('id_gl_interface', $idGl)->delete('gl_interface_detail');
+				$this->Gl_interface_model->insert_manual_details($idGl, $draftNumber, $source[0]['tanggal'], 'BUK', $details);
+			} else {
+				$idGl = $this->Gl_interface_model->create_manual_jurnal([
+					'nomor' => $draftNumber, 'tgl' => $source[0]['tanggal'], 'jenis' => 'BUK',
+					'keterangan' => 'Payment', 'jenis_transaksi' => 'payment journal',
+					'memo' => ['source_journal' => $number, 'no_reff' => $source[0]['no_reff']],
+				], $details);
+			}
+			if (!$this->db->trans_complete() || !$idGl) {
+				return $this->payment_journal_response(['save' => false, 'pesan' => 'Unable to prepare the posting draft.']);
+			}
+			$posting = $this->gl_posting->post($idGl);
+			return $this->payment_journal_response(['save' => (bool) $posting['status'], 'pesan' => $posting['pesan']]);
+		} finally {
+			$this->db->query('SELECT RELEASE_LOCK(?)', [$lock]);
+		}
+	}
+
+	private function payment_journal_response(array $result)
+	{
+		return $this->output->set_content_type('application/json')->set_output(json_encode($result));
 	}
 
 	public function list_return()
@@ -1608,7 +1663,7 @@ class Request_payment extends Admin_Controller
 		// 	$this->session->set_flashdata("alert_data", "<div class=\"alert alert-warning\" id=\"flash-message\">You Don't Have Right To Access This Page, Please Contact Your Administrator....</div>");
 		// 	redirect(site_url('dashboard'));
 		// }
-		$get_Data			= $this->db->query("SELECT a.id as ids,a.no_doc,a.created_by,c.nm_lengkap as nama,a.tgl_doc,a.informasi as keperluan, 'expense' as tipe,a.jumlah,null as tanggal,a.no_doc as id, bank_id, accnumber, accname FROM tr_expense a left join " . DBACC . ".coa_master as b on a.coa=b.no_perkiraan
+		$get_Data			= $this->db->query("SELECT a.id as ids,a.no_doc,a.created_by,c.nm_lengkap as nama,a.tgl_doc,a.informasi as keperluan, 'expense' as tipe,a.jumlah,null as tanggal,a.no_doc as id, bank_id, accnumber, accname FROM tr_expense a left join acc_master_coa as b on a.coa=b.no_perkiraan
 		left join users c on a.nama=c.nm_lengkap WHERE a.status=1 and a.jumlah <> 0 AND a.exp_pib IS NULL AND a.exp_inv_po IS NULL AND (a.tipe_penggantian = '2' OR a.tipe_penggantian IS NULL) AND (a.tipe_pengembalian = '2' OR a.tipe_pengembalian IS NULL)")->result();
 		// $menu_akses			= $this->master_model->getMenu();
 		$data = array(
@@ -1808,7 +1863,7 @@ class Request_payment extends Admin_Controller
 		$list_curr = $this->db->get('mata_uang')->result();
 
 		$this->db->select('a.*');
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->where('a.no_perkiraan LIKE', '%1101%');
 		$list_coa = $this->db->get()->result();
 
@@ -2088,7 +2143,7 @@ class Request_payment extends Admin_Controller
 		$data = $this->Request_payment_model->GetListDataRequest($tab);
 
 		$list_curr = $this->db->get_where('mata_uang', ['deleted' => null])->result();
-		$list_coa = $this->db->get_where(DBACC . '.coa_master', ['kode_bank <>' => null])->result();
+		$list_coa = $this->db->get_where('acc_master_coa', ['kode_bank <>' => null])->result();
 
 		$list_no_invoice = [];
 		$this->db->select('id, invoice_no');
@@ -2478,7 +2533,7 @@ class Request_payment extends Admin_Controller
 		$no_coa_bank = $no_coa_bank[0];
 
 		$kode_bank = '';
-		$get_kode_bank = $this->db->get_where(DBACC . '.coa_master', ['no_perkiraan' => $no_coa_bank])->row();
+		$get_kode_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $no_coa_bank])->row();
 		if (!empty($get_kode_bank)) {
 			$kode_bank = $get_kode_bank->kode_bank;
 		}
@@ -2871,6 +2926,7 @@ class Request_payment extends Admin_Controller
 
 		$this->db->trans_begin();
 
+		$dpChanges = [];
 		$pilih = $post['pilih'] ?? [];
 
 		if (!empty($pilih)) {
@@ -2892,6 +2948,11 @@ class Request_payment extends Admin_Controller
 						->row();
 				}
 
+				if ($pk_row && $pk_row->tipe === 'invoice_dp') {
+					$before = $this->validate_dp_step($pk_row->id, 'submit');
+					if (!$before) return;
+					$dpChanges['DP ' . $before['no_surat'] . ' #' . $pk_row->id] = ['old' => $before['status'], 'new' => 'approve checker'];
+				}
 				if ($pk_row) {
 					// ── Jalur PK (ROS atau Multi-Invoice PO): proses HANYA baris id ini ──
 					$this->db->update('request_payment', [
@@ -2915,7 +2976,12 @@ class Request_payment extends Admin_Controller
 					// Update status_bayar TOP terkait menjadi 'request_payment'
 					$this->_update_status_bayar_top_by_request_payment('id', $pk_row->id);
 				} else {
-					// ── Jalur lama (tipe lain): per no_doc, TIDAK diubah ──
+					if ($this->db->get_where('request_payment', ['no_doc' => $key, 'tipe' => 'invoice_dp'])->num_rows()
+						|| ($post['kategori_' . $key] ?? '') === 'invoice_dp') {
+						$this->db->trans_rollback();
+						echo json_encode(['status' => 0, 'msg' => 'Select the DP by request ID. Reload the list.']);
+						return;
+					}
 					$this->db->update('request_payment', [
 						'tanggal' => $tanggal_pembayaran,
 						'status'  => 'approve checker'
@@ -2940,7 +3006,7 @@ class Request_payment extends Admin_Controller
 			$msg = 'Please try again later !';
 		} else {
 			$this->db->trans_commit();
-			write_log('Request Payment', 'Edit', 'Process request payment success', ['pilih' => $pilih], null, 1);
+			write_log('Request Payment', 'Edit', 'Process request payment success', $dpChanges ? ['old' => ['pilih' => $pilih], 'new' => ['pilih' => $pilih], 'detail_changes' => $dpChanges] : ['pilih' => $pilih], null, 1);
 
 			$valid = 1;
 			$msg = 'Data has been processed !';
@@ -2955,7 +3021,7 @@ class Request_payment extends Admin_Controller
 	/**
 	 * Update status_bayar pada tr_top_po menjadi 'request_payment' berdasarkan
 	 * baris request_payment yang diproses. Relasi:
-	 *   request_payment.no_doc = tr_receive_invoice.id  (untuk tipe invoice_*)
+	 *   request_payment.ids = tr_receive_invoice.id  (untuk tipe invoice_*)
 	 *   tr_receive_invoice.id_top = tr_top_po.id
 	 *
 	 * @param string $by     Kolom identifikasi request_payment ('id' atau 'no_doc')
@@ -3323,6 +3389,11 @@ class Request_payment extends Admin_Controller
 
 		if (empty($id_receive) || empty($tipe_rp)) {
 			echo json_encode(['status' => 0, 'message' => 'Invalid data.']);
+			return;
+		}
+
+		if ($tipe === 'dp' || $tipe_rp === 'invoice_dp') {
+			echo json_encode(['status' => 0, 'message' => 'Submit DP invoices from Receive Invoice to verify the current PO term.']);
 			return;
 		}
 

@@ -454,7 +454,7 @@ class Expense extends Admin_Controller
 				$result = true;
 			}
 		} else {
-			$rec = $this->db->query("select no_perkiraan from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='BUK030' and menu='kasbon'")->row();
+			$rec = $this->db->query("select no_perkiraan from acc_master_oto_jurnal_detail where kode_master_jurnal='BUK030' and menu='kasbon'")->row();
 			$no_perkiraan = (!empty($rec)) ? $rec->no_perkiraan : '';
 			// if (!empty($rec)) {
 			// 	$no_perkiraan = $rec->no_perkiraan;
@@ -2820,7 +2820,7 @@ class Expense extends Admin_Controller
 		$coa = $this->input->post("coa");
 		$coabudget = str_ireplace(";", "','", $coa ?? '');
 		$datacombocoa = "";
-		$data_budget = $this->db->query("select * from " . DBACC . ".coa_master where no_perkiraan in ('" . $coabudget . "')")->result();
+		$data_budget = $this->db->query("select * from acc_master_coa where no_perkiraan in ('" . $coabudget . "')")->result();
 		foreach ($data_budget as $keys) {
 			$datacombocoa .= "<option value='" . $keys->no_perkiraan . "'>" . $keys->no_perkiraan . " - " . $keys->nama . "</option>";
 		}
@@ -2935,7 +2935,7 @@ class Expense extends Admin_Controller
 		// $data_coa = $this->All_model->GetCoaCombo('5', "a.no_perkiraan like '1101%'");
 
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->like('a.nama', 'bank');
 		$data_coa = $this->db->get()->result();
 

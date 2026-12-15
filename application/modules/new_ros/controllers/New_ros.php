@@ -339,6 +339,23 @@ class New_ros extends Admin_Controller
         }
 
         $materials = $this->New_ros_model->get_materials($id_ros);
+        if ((string) $header['status'] === '0') {
+            try {
+                $items = array_column($this->New_ros_model->get_po_materials($header['no_po']), null, 'id_po_detail');
+                $links = $this->New_ros_model->resolve_draft_references($materials, $items);
+                $repairs = 0;
+                foreach ($materials as $index => $row) {
+                    $target = $links[$row['id_po_detail']];
+                    if ((string) $target !== (string) $row['id_po_detail']) {
+                        $materials[$index]['id_po_detail'] = $target;
+                        $repairs++;
+                    }
+                }
+                $this->template->set('reference_repairs', $repairs);
+            } catch (InvalidArgumentException $e) {
+                $this->template->set('reference_error', $e->getMessage());
+            }
+        }
         foreach ($materials as &$mat) {
             $mat['coils'] = $this->New_ros_model->get_coils($mat['id']);
         }
@@ -525,7 +542,7 @@ class New_ros extends Admin_Controller
         }
     }
 
-    private function validate_ros_save($post, $is_new)
+    private function validate_ros_save($post, $is_new, &$audit)
     {
         foreach (['id_ros', 'id_supplier', 'no_po'] as $field) {
             if (!is_string($post[$field] ?? null) || trim($post[$field]) === '') {
@@ -534,7 +551,7 @@ class New_ros extends Admin_Controller
         }
         if (!$is_new) {
             $header = $this->db->query(
-                'SELECT status, no_po, id_supplier FROM tr_ros_header WHERE id = ? FOR UPDATE',
+                'SELECT * FROM tr_ros_header WHERE id = ? FOR UPDATE',
                 [$post['id_ros']]
             )->row();
             if (!$header || (string) $header->status !== '0'
@@ -577,13 +594,37 @@ class New_ros extends Admin_Controller
             throw new InvalidArgumentException('At least one PO material is required.');
         }
         $po_items = array_column($this->New_ros_model->get_po_materials($post['no_po']), null, 'id_po_detail');
+        $links = [];
+        $expected = [];
+        if (!$is_new) {
+            $stored = $this->New_ros_model->get_materials($post['id_ros']);
+            $links = $this->New_ros_model->resolve_draft_references($stored, $po_items);
+            $audit = ['old' => (array) $header, 'detail_changes' => []];
+            foreach ($stored as $row) {
+                $target = $links[$row['id_po_detail']];
+                $expected[$target] = $row;
+            }
+        }
         $seen = [];
         foreach ($post['mat'] as &$material) {
-            $detail_id = is_array($material) ? ($material['id_po_detail'] ?? null) : null;
-            $source = is_scalar($detail_id) ? ($po_items[(string) $detail_id] ?? null) : null;
-            if (!$source || isset($seen[$detail_id])) {
-                throw new InvalidArgumentException('Each material must reference a different item from the selected PO.');
+            $id = $material['id_po_detail'] ?? null;
+            if (!is_scalar($id) || !ctype_digit((string) $id) || (int) $id < 1) {
+                throw new InvalidArgumentException('Missing or invalid PO detail ID. Reopen the form.');
             }
+            // Accept an old form only when the saved draft still proves the mapping.
+            $detail_id = $links[$id] ?? $id;
+            $source = $po_items[$detail_id] ?? null;
+            if (!$source || (!$is_new && !isset($expected[$detail_id]))) {
+                throw new InvalidArgumentException("PO detail $id is no longer available for this ROS. Reopen the form.");
+            }
+            if (isset($seen[$detail_id])) {
+                throw new InvalidArgumentException("Duplicate PO detail $detail_id. Each PO item can only be used once.");
+            }
+            if (!is_scalar($material['id_barang'] ?? null)
+                || (string) $material['id_barang'] !== (string) $source['idmaterial']) {
+                throw new InvalidArgumentException("Material does not match PO detail $detail_id. Reopen the form.");
+            }
+            $material['id_po_detail'] = $detail_id;
             $seen[$detail_id] = true;
             if ($numeric($source['kg_unit']) <= 0
                 || $numeric($source['unit_price_usd']) === null || $numeric($source['unit_price_usd']) < 0
@@ -597,6 +638,18 @@ class New_ros extends Admin_Controller
             $material['nm_erp'] = $source['nm_erp'] ?: $source['nm_barang'];
             $material['nm_alias'] = $source['nm_alias'] ?: $source['nm_barang'];
             $material['bm_persen'] = $local ? 0 : $this->New_ros_model->get_bm_persen($source['idmaterial'], $post['id_supplier']);
+            if (!$is_new) {
+                $old = $expected[$detail_id];
+                foreach (['id_po_detail', 'kg_unit', 'unit_price_usd', 'total_value_usd', 'bm_persen', 'ls_flag'] as $field) {
+                    if (($old[$field] ?? null) != ($material[$field] ?? null)) {
+                        $key = "Item {$old['id_barang']} (#{$old['id']}) - $field";
+                        $audit['detail_changes'][$key] = ['old' => $old[$field] ?? null, 'new' => $material[$field] ?? null];
+                    }
+                }
+            }
+        }
+        if (!$is_new && count($seen) !== count($expected)) {
+            throw new InvalidArgumentException('Incomplete ROS material list. Reopen the form before saving.');
         }
         unset($material);
         $upload_error = $_FILES['doc_pib']['error'] ?? UPLOAD_ERR_NO_FILE;
@@ -614,7 +667,8 @@ class New_ros extends Admin_Controller
         $this->auth->restrict($is_new ? $this->addPermission : $this->managePermission);
         $this->db->trans_begin();
         try {
-            $post = $this->validate_ros_save($post, $is_new);
+            $audit = [];
+            $post = $this->validate_ros_save($post, $is_new, $audit);
         } catch (InvalidArgumentException $e) {
             $this->db->trans_rollback();
             echo json_encode(['status' => 0, 'msg' => $e->getMessage()]);
@@ -1025,8 +1079,11 @@ class New_ros extends Admin_Controller
             write_log('New ROS', 'Save ROS', 'Failed to save ROS data: ' . $id_ros, $post, null, 0);
             echo json_encode(['status' => 0, 'msg' => 'Failed to save ROS data.']);
         } else {
+            if (!$is_new) {
+                $audit['new'] = $this->New_ros_model->get_header($id_ros);
+            }
             $this->db->trans_commit();
-            write_log('New ROS', 'Save ROS', 'ROS data saved successfully: ' . $id_ros, $post, null, 1);
+            write_log('New ROS', 'Save ROS', 'ROS data saved successfully: ' . $id_ros, $is_new ? $post : $audit, null, 1);
             echo json_encode(['status' => 1, 'msg' => 'ROS data saved successfully.', 'id' => $id_ros]);
         }
     }
@@ -1982,105 +2039,25 @@ class New_ros extends Admin_Controller
         $this->load->view('print_qr_label', $data);
     }
 
+    private function draft_reference_error($header, $materials)
+    {
+        $items = array_column($this->New_ros_model->get_po_materials($header['no_po']), null, 'id_po_detail');
+        try {
+            $links = $this->New_ros_model->resolve_draft_references($materials, $items);
+            foreach ($links as $old => $current) {
+                if ((string) $old !== (string) $current) {
+                    return 'Open Edit and save this ROS to refresh its PO references before finalizing.';
+                }
+            }
+        } catch (InvalidArgumentException $e) {
+            return $e->getMessage();
+        }
+        return null;
+    }
+
     public function finalize()
     {
-        $this->auth->restrict($this->managePermission);
-        $id_ros = $this->input->post('id_ros');
-
-        $this->db->trans_begin();
-        $header = $this->db->query('SELECT * FROM tr_ros_header WHERE id = ? FOR UPDATE', [$id_ros])->row_array();
-        if (!$header || (string) $header['status'] !== '0') {
-            $this->db->trans_rollback();
-            echo json_encode(['status' => 0, 'msg' => 'Data not found or status is no longer Draft.']);
-            return;
-        }
-
-        // Ambil semua material beserta coil
-        $materials = $this->New_ros_model->get_materials($id_ros);
-        foreach ($materials as &$mat) {
-            $mat['coils'] = $this->New_ros_model->get_coils($mat['id']);
-        }
-        unset($mat);
-        if ($message = $this->packing_list_error($materials)) {
-            $this->db->trans_rollback();
-            echo json_encode(['status' => 0, 'msg' => $message]);
-            return;
-        }
-
-        $this->db->update('tr_ros_header', [
-            'status'      => 1,
-            'modified_by' => $this->auth->user_id(),
-            'modified_on' => date('Y-m-d H:i:s')
-        ], ['id' => $id_ros]);
-
-        if ($this->db->trans_status() === false) {
-            $this->db->trans_rollback();
-            write_log('New ROS', 'Finalize ROS', 'Failed to finalize ROS: ' . $id_ros, ['id' => $id_ros], null, 0);
-            echo json_encode(['status' => 0, 'msg' => 'Failed to finalize ROS.']);
-            return;
-        }
-
-        $this->db->trans_commit();
-        write_log('New ROS', 'Finalize ROS', 'Successfully finalized ROS: ' . $id_ros, [
-            'old' => $header, 'new' => array_merge($header, ['status' => 1])
-        ], null, 1);
-
-        // Hitung total untuk GL Interface
-        $total_inventory = 0;
-        $materials_gl    = [];
-
-        foreach ($materials as $mat) {
-            $total_inventory += (float) $mat['total_nilai_inventory'];
-
-            $materials_gl[] = [
-                'id_material'      => $mat['id_barang'],
-                'nm_material'      => $mat['nm_erp'] ?: $mat['nm_barang'],
-                'qty'              => (float) $mat['kg_unit'],
-                'harga'            => (float) $mat['cost_book'],
-                'total_persediaan' => (float) $mat['total_nilai_inventory'],
-                'biaya_masuk'      => (float) $mat['bm_rp'],
-                'forwarding'       => (float) $mat['forwarding_cost'],
-                'price_coil_usd'   => (float) $mat['unit_price_usd'],
-                'price_coil_idr'   => (float) $mat['total_value_rp'],
-                'no_coil'          => '',
-                'id_gudang_ke'     => null,
-                'kd_gudang_ke'     => '',
-            ];
-        }
-
-        // Generate GL Interface
-        $jurnal_error = null;
-        if ($total_inventory > 0) {
-            try {
-                $this->_generate_gl_interface(
-                    $id_ros,
-                    $header['no_po'],
-                    $total_inventory,
-                    $header['id_supplier'],
-                    $materials_gl,
-                    $header['kurs_pib']
-                );
-
-                // ── DEBUG: cek apakah sudah masuk ke gl_interface ──
-                $cek_gl = $this->db->get_where('gl_interface', [
-                    'no_request' => $id_ros,  // atau sesuai field yang dipakai
-                    'jenis_transaksi' => 'finalize ros'
-                ])->result_array();
-
-                var_dump($cek_gl);
-                die(); // stop di sini dulu biar keliatan hasilnya
-
-            } catch (Exception $e) {
-                $jurnal_error = $e->getMessage();
-                log_message('error', 'GL Interface error finalize ROS ' . $id_ros . ': ' . $jurnal_error);
-            }
-        }
-
-        if ($jurnal_error) {
-            echo json_encode(['status' => 2, 'msg' => 'ROS finalized successfully, but GL Interface creation failed. Please repost via the GL Interface menu.']);
-        } else {
-            echo json_encode(['status' => 1, 'msg' => 'ROS finalized successfully. Please proceed in the Incoming menu.']);
-        }
+        return $this->close_ros();
     }
 
     // ─── CALCULATE & SAVE GL VALUES ke tr_ros_header ─────────────────
@@ -2299,148 +2276,125 @@ class New_ros extends Admin_Controller
     public function close_ros()
     {
         $this->auth->restrict($this->managePermission);
-        ob_start();
         $id_ros = $this->input->post('id_ros');
+        $debug = $this->db->db_debug;
+        $this->db->db_debug = false;
+        $changes = [];
+        try {
+            if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
+            $header = $this->db->query('SELECT * FROM tr_ros_header WHERE id = ? FOR UPDATE', [$id_ros])->row_array();
+            if (!$header || (string) $header['status'] !== '0') {
+                throw new DomainException('Data not found or status is no longer Draft.');
+            }
+            $materials = $this->New_ros_model->get_materials($id_ros);
+            foreach ($materials as &$material) {
+                $material['coils'] = $this->New_ros_model->get_coils($material['id']);
+            }
+            unset($material);
+            if ($message = $this->draft_reference_error($header, $materials) ?: $this->packing_list_error($materials)) {
+                throw new DomainException($message);
+            }
+            $others    = $this->New_ros_model->get_others($id_ros);
 
-        // Cek ROS exists & masih draft
-        $this->db->trans_begin();
-        $header = $this->db->query('SELECT * FROM tr_ros_header WHERE id = ? FOR UPDATE', [$id_ros])->row_array();
-        if (!$header || $header['status'] != '0') {
-            $this->db->trans_rollback();
-            echo json_encode(['status' => 0, 'msg' => 'Data not found or status is no longer Draft.']);
-            return;
-        }
+            // Tentukan tipe PO: Lokal atau Import
+            $po_data  = $this->db->get_where('tr_purchase_order', ['no_po' => $header['no_po']])->row();
+            if (!$po_data) throw new DomainException('The ROS purchase order was not found.');
+            $is_lokal = ($po_data && strtolower((string) $po_data->loi) === 'lokal');
 
-        $materials = $this->New_ros_model->get_materials($id_ros);
-        foreach ($materials as &$material) {
-            $material['coils'] = $this->New_ros_model->get_coils($material['id']);
-        }
-        unset($material);
-        if ($message = $this->packing_list_error($materials)) {
-            $this->db->trans_rollback();
-            echo json_encode(['status' => 0, 'msg' => $message]);
-            return;
-        }
-        $others    = $this->New_ros_model->get_others($id_ros);
+            // status_payment: Lokal langsung 'close', Import 'proses_payment' (menunggu pembayaran)
+            $status_payment = $is_lokal ? 'close' : 'proses_payment';
 
-        // (Perhitungan manual komponen biaya, selisih kurs, dan validasi COA lama dihapus
-        //  karena sudah menggunakan gl_* di tr_ros_header dan template JV005)
+            // ── Update status ROS ──
+            $this->db->update('tr_ros_header', [
+                'status'          => '1',
+                'status_incoming' => 'open',
+                'status_payment'  => $status_payment,
+                'modified_by'     => $this->auth->user_id(),
+                'modified_on'     => date('Y-m-d H:i:s')
+            ], ['id' => $id_ros]);
 
-        // Tentukan tipe PO: Lokal atau Import
-        $po_data  = $this->db->get_where('tr_purchase_order', ['no_po' => $header['no_po']])->row();
-        $is_lokal = ($po_data && strtolower((string) $po_data->loi) === 'lokal');
+            // data header untuk hitung raw
+            $total_kg_pib = (float) $header['total_kg_bersih_pib'];
+            $kurs_pib     = (float) $header['kurs_pib'];
+            $biaya_ls     = (float) $header['biaya_ls'];
+            $insurance    = (float) $header['insurance'];
 
-        // status_payment: Lokal langsung 'close', Import 'proses_payment' (menunggu pembayaran)
-        $status_payment = $is_lokal ? 'close' : 'proses_payment';
+            $loi_type = $is_lokal ? 'lokal' : 'import';
+            $forwarding_master = $this->db->get_where('master_forwarding_cost', [
+                'tipe'      => $loi_type,
+                'is_delete' => 0
+            ])->row();
 
-        // ── Update status ROS ──
-        $this->db->update('tr_ros_header', [
-            'status'          => '1',
-            'status_incoming' => 'open',
-            'status_payment'  => $status_payment,
-            'modified_by'     => $this->auth->user_id(),
-            'modified_on'     => date('Y-m-d H:i:s')
-        ], ['id' => $id_ros]);
+            $tarif_forwarding = ($forwarding_master) ? (float) $forwarding_master->value_cost : 0;
 
-        if ($this->db->trans_status() === false) {
-            $this->db->trans_rollback();
-            echo json_encode(['status' => 0, 'msg' => 'Failed to update ROS status.']);
-            return;
-        }
-        $this->db->trans_commit();
+            foreach ($materials as $mat) {
+                // total_nilai_inventory on-the-fly
+                $total_value_rp_raw = (float)$mat['unit_price_usd'] * (float)$mat['kg_unit'] * $kurs_pib;
+                $forwarding_raw     = (float)$mat['kg_unit'] * $tarif_forwarding;
 
-        // data header untuk hitung raw
-        $total_kg_pib = (float) $header['total_kg_bersih_pib'];
-        $kurs_pib     = (float) $header['kurs_pib'];
-        $biaya_ls     = (float) $header['biaya_ls'];
-        $insurance    = (float) $header['insurance'];
+                if ($is_lokal) {
+                    // PO Lokal: tidak ada komponen biaya tambahan impor
+                    $bm_rp_raw      = 0;
+                    $prorate_ls_raw = 0;
+                    $insurance_raw  = 0;
+                } else {
+                    $bm_rp_raw      = $total_value_rp_raw * (float)$mat['bm_persen'] / 100;
+                    $prorate_ls_raw = $biaya_ls * (float)$mat['kg_unit'] / $total_kg_pib;
+                    $insurance_raw  = $insurance * (float)$mat['kg_unit'] / $total_kg_pib;
+                }
 
-        $loi_type = $is_lokal ? 'lokal' : 'import';
-        $forwarding_master = $this->db->get_where('master_forwarding_cost', [
-            'tipe'      => $loi_type,
-            'is_delete' => 0
-        ])->row();
+                $total_nilai_inv_raw = $total_value_rp_raw + $bm_rp_raw + $prorate_ls_raw
+                    + $forwarding_raw + $insurance_raw;
 
-        $tarif_forwarding = ($forwarding_master) ? (float) $forwarding_master->value_cost : 0;
+                $cost_book_raw = $total_nilai_inv_raw / (float)$mat['kg_unit'];
+                $coils_mat = $this->db->get_where('tr_ros_material_coil', [
+                    'id_ros_material' => $mat['id']
+                ])->result_array();
 
-        foreach ($materials as $mat) {
-            // total_nilai_inventory on-the-fly
-            $total_value_rp_raw = (float)$mat['unit_price_usd'] * (float)$mat['kg_unit'] * $kurs_pib;
-            $forwarding_raw     = (float)$mat['kg_unit'] * $tarif_forwarding;
+                foreach ($coils_mat as $coil) {
+                    $berat_bersih   = (float) $coil['berat_bersih'];
+                    $price_per_coil = round($berat_bersih * $cost_book_raw, 2);
 
-            if ($is_lokal) {
-                // PO Lokal: tidak ada komponen biaya tambahan impor
-                $bm_rp_raw      = 0;
-                $prorate_ls_raw = 0;
-                $insurance_raw  = 0;
-            } else {
-                $bm_rp_raw      = $total_value_rp_raw * (float)$mat['bm_persen'] / 100;
-                $prorate_ls_raw = $biaya_ls * (float)$mat['kg_unit'] / $total_kg_pib;
-                $insurance_raw  = $insurance * (float)$mat['kg_unit'] / $total_kg_pib;
+                    foreach (['cost_book_raw' => $cost_book_raw, 'price_per_coil' => $price_per_coil] as $field => $value) {
+                        if ($coil[$field] != $value) {
+                            $changes["Coil #{$coil['id']} - $field"] = ['old' => $coil[$field], 'new' => $value];
+                        }
+                    }
+                    $this->db->update('tr_ros_material_coil', [
+                        'cost_book_raw'  => $cost_book_raw,
+                        'price_per_coil' => $price_per_coil,
+                    ], ['id' => $coil['id']]);
+                }
             }
 
-            $total_nilai_inv_raw = $total_value_rp_raw + $bm_rp_raw + $prorate_ls_raw
-                + $forwarding_raw + $insurance_raw;
-
-            $cost_book_raw = $total_nilai_inv_raw / (float)$mat['kg_unit'];
-            $coils_mat = $this->db->get_where('tr_ros_material_coil', [
-                'id_ros_material' => $mat['id']
-            ])->result_array();
-
-            foreach ($coils_mat as $coil) {
-                $berat_bersih   = (float) $coil['berat_bersih'];
-                $price_per_coil = round($berat_bersih * $cost_book_raw, 2);
-
-                $this->db->update('tr_ros_material_coil', [
-                    'cost_book_raw'  => $cost_book_raw,
-                    'price_per_coil' => $price_per_coil,
-                ], ['id' => $coil['id']]);
-            }
-        }
-
-        // ── Generate Jurnal GL Interface (hanya untuk PO Import) ──
-        if ($is_lokal) {
-            // PO Lokal: skip generate jurnal GL Interface, langsung close (payment completed)
-            ob_clean();
-            header('Content-Type: application/json');
-            echo json_encode(['status' => 1, 'msg' => 'ROS closed successfully.']);
-            exit;
-        }
-
-        // ── PO Import: buat kebutuhan pembayaran (tr_ros_payment) ──
-        $this->_generate_ros_payment($id_ros, $header, $others);
-
-        if (isset($header['gl_persediaan_intransit']) && $header['gl_persediaan_intransit'] > 0) {
-            try {
+            if (!$is_lokal) {
+                if ((float) $header['gl_persediaan_intransit'] <= 0) {
+                    throw new DomainException('Review and save the ROS inventory value before closing.');
+                }
+                $this->_generate_ros_payment($id_ros, $header, $others);
                 $this->load->model('gl_interface/Gl_interface_model');
-                $data_source = $header;
-                $data_source['tanggal'] = date('Y-m-d');
-
-                $mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'ROS', 'action' => 'close_ros'])->row();
-                $kode_jurnal = $mapping ? $mapping->kode_master_jurnal : 'JV006'; // fallback
-                $this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $data_source);
-
-                ob_clean();
-                header('Content-Type: application/json');
-                echo json_encode(['status' => 1, 'msg' => 'ROS closed successfully and JV journal has been created.']);
-                exit;
-            } catch (Exception $e) {
-                ob_clean();
-                header('Content-Type: application/json');
-                echo json_encode(['status' => 2, 'msg' => 'ROS closed, but journal error: ' . $e->getMessage()]);
-                exit;
+                $id = $this->Gl_interface_model->mapped_journal('ROS', 'close_ros', $header + [
+                    'tanggal' => date('Y-m-d'), 'no_request' => $id_ros
+                ]);
+                $changes['GL Interface ID'] = ['old' => null, 'new' => $id];
             }
-        } else {
-            ob_clean();
-            header('Content-Type: application/json');
-            echo json_encode(['status' => 1, 'msg' => 'ROS closed successfully.']);
-            exit;
+            $after = $this->New_ros_model->get_header($id_ros);
+            if (!$this->db->trans_status() || !$this->db->trans_commit()) throw new RuntimeException('ROS commit failed.');
+        } catch (Throwable $e) {
+            $this->db->trans_rollback();
+            log_message('error', 'ROS close: ' . $e->getMessage());
+            $msg = $e instanceof DomainException ? $e->getMessage() : 'Could not close ROS. Check the costs and journal template.';
+            write_log('New ROS', 'Close ROS', 'Close failed: ' . $id_ros, ['error' => $msg], null, 0);
+            echo json_encode(['status' => 0, 'msg' => $msg]);
+            return;
+        } finally {
+            $this->db->db_debug = $debug;
         }
+        write_log('New ROS', 'Close ROS', 'Closed ROS: ' . $id_ros,
+            ['old' => $header, 'new' => $after, 'detail_changes' => $changes], null, 1);
+        echo json_encode(['status' => 1, 'msg' => 'ROS closed successfully.']);
     }
 
-    // function _generate_jurnal_ros telah dihapus karena digantikan oleh generate_jurnal_dari_template('JV005')
-
-    // ─── Generate kebutuhan pembayaran ROS (PO Import) ───────────────
     /**
      * Membuat baris tr_ros_payment saat close ROS Import.
      * - bm         : total F&C Estimation (cost_bm + kite + bmt + cukai + ppn + ppnbm + pph_import)

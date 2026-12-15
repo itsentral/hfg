@@ -11,7 +11,6 @@ class Pembayaran_material_model extends BF_Model
 		parent::__construct();
 
 		// $this->consultant = $this->load->database('consultant', true);
-		$this->accounting = $this->load->database('accounting', true);
 		// $this->hris = $this->load->database('hris', true);
 	}
 	public function get_data_json_request_payment_header($sqlwhere = '')
@@ -215,10 +214,10 @@ class Pembayaran_material_model extends BF_Model
 						array_push($arr_coa_jurnal, $get_bank->coa_bank);
 					}
 
-					$this->accounting->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-					$this->accounting->from('coa_master a');
-					$this->accounting->where_in('a.no_perkiraan', $arr_coa_jurnal);
-					$get_coa_jurnal = $this->accounting->get()->result();
+					$this->db->select('a.no_perkiraan as no_coa, MIN(a.nama) as nm_coa')->group_by('a.no_perkiraan');
+					$this->db->from('acc_master_coa a');
+					$this->db->where_in('a.no_perkiraan', $arr_coa_jurnal);
+					$get_coa_jurnal = $this->db->get()->result();
 
 					$no_jurnal = 1;
 					foreach ($get_coa_jurnal as $item_coa) :
@@ -532,9 +531,9 @@ class Pembayaran_material_model extends BF_Model
 
 				$arr_coa_jurnal = [$coa_transport, '1106-01-06', '7201-01-04', '1106-01-01', $coa_bank];
 
-				$this->accounting->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-				$this->accounting->from('coa_master a');
-				$this->accounting->where_in('a.no_perkiraan', $arr_coa_jurnal);
+				$this->db->select('a.no_perkiraan as no_coa, MIN(a.nama) as nm_coa')->group_by('a.no_perkiraan');
+				$this->db->from('acc_master_coa a');
+				$this->db->where_in('a.no_perkiraan', $arr_coa_jurnal);
 
 				// Maksa urutan berdasarkan posisi di array
 				// 1. Gabungkan isi array jadi string dipisahkan koma dan petik
@@ -543,8 +542,8 @@ class Pembayaran_material_model extends BF_Model
 
 				// 2. Masukkan ke FIELD() dengan benar
 				// Perhatikan: ada petik pembuka sebelum $ids dan petik penutup setelah $ids
-				$this->accounting->order_by("FIELD(a.no_perkiraan, '$ids')", '', FALSE);
-				$get_coa_jurnal = $this->accounting->get()->result();
+				$this->db->order_by("FIELD(a.no_perkiraan, '$ids')", '', FALSE);
+				$get_coa_jurnal = $this->db->get()->result();
 
 				$no_jurnal = 1;
 				foreach ($get_coa_jurnal as $item_coa) {
@@ -724,10 +723,10 @@ class Pembayaran_material_model extends BF_Model
 							$arr_coa_jurnal[] = $coa_bank;
 						}
 
-						$this->accounting->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-						$this->accounting->from('coa_master a');
-						$this->accounting->where_in('a.no_perkiraan', $arr_coa_jurnal);
-						$get_coa_jurnal = $this->accounting->get()->result();
+						$this->db->select('a.no_perkiraan as no_coa, MIN(a.nama) as nm_coa')->group_by('a.no_perkiraan');
+						$this->db->from('acc_master_coa a');
+						$this->db->where_in('a.no_perkiraan', $arr_coa_jurnal);
+						$get_coa_jurnal = $this->db->get()->result();
 
 						$no_jurnal = 0;
 						foreach ($get_coa_jurnal as $item_coa) {
@@ -966,10 +965,10 @@ class Pembayaran_material_model extends BF_Model
 					// if ($get_top_po->group_top == '76') {
 					// 	$arr_coa_jurnal = ['2010-10-2', '1050-40-6', '2010-10-0'];
 
-					// 	$this->accounting->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-					// 	$this->accounting->from('coa_master a');
-					// 	$this->accounting->where_in('a.no_perkiraan', $arr_coa_jurnal);
-					// 	$get_coa_jurnal = $this->accounting->get()->result();
+					// 	$this->db->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
+					// 	$this->db->from('acc_master_coa a');
+					// 	$this->db->where_in('a.no_perkiraan', $arr_coa_jurnal);
+					// 	$get_coa_jurnal = $this->db->get()->result();
 
 					// 	$no_jurnal = 0;
 					// 	foreach ($get_coa_jurnal as $item_coa) {
@@ -1273,10 +1272,10 @@ class Pembayaran_material_model extends BF_Model
 						$arr_coa_jurnal_refill[] = $get_bank->coa_bank;
 					}
 
-					$this->accounting->select('a.no_perkiraan as no_coa, a.nama as nm_coa');
-					$this->accounting->from('coa_master a');
-					$this->accounting->where_in('a.no_perkiraan', $arr_coa_jurnal_refill);
-					$get_coa_jurnal_refill = $this->accounting->get()->result();
+					$this->db->select('a.no_perkiraan as no_coa, MIN(a.nama) as nm_coa')->group_by('a.no_perkiraan');
+					$this->db->from('acc_master_coa a');
+					$this->db->where_in('a.no_perkiraan', $arr_coa_jurnal_refill);
+					$get_coa_jurnal_refill = $this->db->get()->result();
 
 					$no_jurnal = 0;
 					foreach ($get_coa_jurnal_refill as $item_coa) {

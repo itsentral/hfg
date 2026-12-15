@@ -12,7 +12,6 @@ class Accessories extends Admin_Controller
   protected $id_user;
   protected $datetime;
 
-  protected $accounting;
 
   public function __construct()
   {
@@ -30,7 +29,6 @@ class Accessories extends Admin_Controller
     $this->id_user  = $this->auth->user_id();
     $this->datetime = date('Y-m-d H:i:s');
 
-    $this->accounting = $this->load->database('accounting', true);
   }
 
   public function index()

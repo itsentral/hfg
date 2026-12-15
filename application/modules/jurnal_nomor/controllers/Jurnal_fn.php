@@ -101,11 +101,8 @@ class Jurnal_fn extends CI_Controller
             }
         }
 
-        $this->db->where('no_reff', $id);
-        $this->db->where('jenis_jurnal', $ket);
-        $this->db->delete('jurnal');
-
-        $this->db->insert_batch('jurnal', $det_Jurnaltes);
+        $this->load->helper('acc_erp_journal');
+        acc_replace_erp_journal_preview($id, $ket, $det_Jurnaltes);
 
 
         $noreff     = $id;
@@ -125,6 +122,19 @@ class Jurnal_fn extends CI_Controller
     }
 
     public function save_jurnal_invoicing()
+    {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_jurnal_invoicing($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['save' => 0, 'msg' => $message]);
+            }
+        );
+    }
+
+    private function _save_jurnal_invoicing(array &$journalLocks)
     {
 
         $post        = $this->input->post();
@@ -147,7 +157,7 @@ class Jurnal_fn extends CI_Controller
 
         $this->db->trans_begin();
 
-        $Nomor_JV                = $this->Jurnal_model->get_Nomor_Jurnal_Sales('101', $tgl_inv);
+        $Nomor_JV                = acc_erp_journal_number('JV', $tgl_inv, $journalLocks);
 
 
         $Bln             = substr((string) $tgl_inv, 5, 2);
@@ -171,7 +181,7 @@ class Jurnal_fn extends CI_Controller
         );
 
 
-        $this->db->insert(DBACC . '.javh', $dataJVhead);
+        acc_insert_erp_journal_header('JV', $dataJVhead);
 
 
 
@@ -191,15 +201,13 @@ class Jurnal_fn extends CI_Controller
                 'debet'            => round($this->input->post('debet')[$i]),
                 'kredit'          => round($this->input->post('kredit')[$i])
             );
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
 
-            $jurnal_posting     = "UPDATE jurnal SET stspos=1 WHERE tipe = '$tipe'
+            $jurnal_posting     = "UPDATE jurnaltras SET stspos=1 WHERE tipe = '$tipe'
 			AND  jenis_jurnal = '$jenisjurnal' AND no_reff  = '$noreff' ";
             $this->db->query($jurnal_posting);
         }
 
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nomorJC=nomorJC + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
 
         $jurnal_inv     = "UPDATE tr_invoice SET status_jurnal='CLS' WHERE no_invoice = '$reff' ";
         $this->db->query($jurnal_inv);
@@ -229,6 +237,9 @@ class Jurnal_fn extends CI_Controller
         $this->db->insert('tr_kartu_piutang', $datapiutang);
 
 
+        if (isset($Nomor_JV)) {
+            acc_validate_erp_journal('JV', $Nomor_JV);
+        }
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
 
@@ -375,11 +386,8 @@ class Jurnal_fn extends CI_Controller
         }
 
 
-        $this->db->where('no_reff', $id);
-        $this->db->where('jenis_jurnal', $ket);
-        $this->db->delete('jurnal');
-
-        $this->db->insert_batch('jurnal', $det_Jurnal);
+        $this->load->helper('acc_erp_journal');
+        acc_replace_erp_journal_preview($id, $ket, $det_Jurnal);
 
 
         $noreff     = $id;
@@ -405,6 +413,19 @@ class Jurnal_fn extends CI_Controller
 
     public function save_jurnal_bum()
     {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_jurnal_bum($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['save' => 0, 'msg' => $message]);
+            }
+        );
+    }
+
+    private function _save_jurnal_bum(array &$journalLocks)
+    {
         $post        = $this->input->post();
         $session     = $this->session->userdata('app_session');
         $data_session    = $this->session->userdata;
@@ -427,7 +448,7 @@ class Jurnal_fn extends CI_Controller
         $this->db->trans_begin();
 
         ## NOMOR JV ##
-        $Nomor_BUM                = $this->Jurnal_model->get_Nomor_Jurnal_BUM('101', $tgl_inv);
+        $Nomor_BUM                = acc_erp_journal_number('BUM', $tgl_inv, $journalLocks);
 
         $dataJARH = array(
             'nomor'             => $Nomor_BUM,
@@ -466,7 +487,7 @@ class Jurnal_fn extends CI_Controller
                 'kredit'          => round($this->input->post('kredit')[$i])
             );
 
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
 
             $perkiraan = $this->input->post('no_coa')[$i];
 
@@ -491,21 +512,22 @@ class Jurnal_fn extends CI_Controller
                 );
                 $this->db->insert('tr_kartu_piutang', $datapiutang);
             }
-            $jurnal_posting     = "UPDATE jurnal SET stspos=1 WHERE tipe = '$tipe'
+            $jurnal_posting     = "UPDATE jurnaltras SET stspos=1 WHERE tipe = '$tipe'
 			AND  jenis_jurnal = '$jenisjurnal' AND no_reff  = '$noreff' ";
             $this->db->query($jurnal_posting);
         }
 
         ## INSERT JURNAL ##
-        $this->db->insert(DBACC . '.jarh', $dataJARH);
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nobum=nobum + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
+        acc_insert_erp_journal_header('BUM', $dataJARH);
 
         $Qry  = "UPDATE tr_invoice_payment SET status_jurnal='1' WHERE kd_pembayaran='$kd_bayar'";
         $this->db->query($Qry);
 
 
 
+        if (isset($Nomor_BUM)) {
+            acc_validate_erp_journal('BUM', $Nomor_BUM);
+        }
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
 
@@ -530,6 +552,19 @@ class Jurnal_fn extends CI_Controller
 
     public function save_jurnal_revenue()
     {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_jurnal_revenue($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['save' => 0, 'msg' => $message]);
+            }
+        );
+    }
+
+    private function _save_jurnal_revenue(array &$journalLocks)
+    {
 
         $post        = $this->input->post();
         $session = $this->session->userdata('app_session');
@@ -551,7 +586,7 @@ class Jurnal_fn extends CI_Controller
 
         $this->db->trans_begin();
 
-        $Nomor_JV                = $this->Jurnal_model->get_Nomor_Jurnal_Sales('101', $tgl_inv);
+        $Nomor_JV                = acc_erp_journal_number('JV', $tgl_inv, $journalLocks);
 
 
         $Bln             = substr((string) $tgl_inv, 5, 2);
@@ -575,7 +610,7 @@ class Jurnal_fn extends CI_Controller
         );
 
 
-        $this->db->insert(DBACC . '.javh', $dataJVhead);
+        acc_insert_erp_journal_header('JV', $dataJVhead);
 
 
         for ($i = 0; $i < count($this->input->post('type')); $i++) {
@@ -595,16 +630,17 @@ class Jurnal_fn extends CI_Controller
                 'kredit'          => round($this->input->post('kredit')[$i])
             );
 
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
         }
 
 
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nomorJC=nomorJC + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
         $jurnal_inv     = "UPDATE tr_revenue SET status_jurnal='CLS' WHERE id = '$reff' ";
         $this->db->query($jurnal_inv);
 
 
+        if (isset($Nomor_JV)) {
+            acc_validate_erp_journal('JV', $Nomor_JV);
+        }
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
 
@@ -758,11 +794,8 @@ class Jurnal_fn extends CI_Controller
 
 
 
-        $this->db->where('no_reff', $id);
-        $this->db->where('jenis_jurnal', $ket);
-        $this->db->delete('jurnal');
-
-        $this->db->insert_batch('jurnal', $det_Jurnal);
+        $this->load->helper('acc_erp_journal');
+        acc_replace_erp_journal_preview($id, $ket, $det_Jurnal);
 
 
         $noreff     = $id;
@@ -787,6 +820,19 @@ class Jurnal_fn extends CI_Controller
     }
 
     public function save_jurnal_pembayaran()
+    {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_jurnal_pembayaran($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['save' => 0, 'msg' => $message]);
+            }
+        );
+    }
+
+    private function _save_jurnal_pembayaran(array &$journalLocks)
     {
 
 
@@ -822,7 +868,7 @@ class Jurnal_fn extends CI_Controller
 
         $this->db->trans_begin();
 
-        $Nomor_JV                = $this->Jurnal_model->get_no_buk('101');
+        $Nomor_JV                = acc_erp_journal_number('BUK', $tgl_po, $journalLocks);
 
 
         $Bln             = substr((string) $tgl_po, 5, 2);
@@ -848,7 +894,7 @@ class Jurnal_fn extends CI_Controller
             'ho_valid'            => '',
             'batal'                => '0'
         );
-        $this->db->insert(DBACC . '.japh', $dataJVhead);
+        acc_insert_erp_journal_header('BUK', $dataJVhead);
 
 
 
@@ -868,9 +914,9 @@ class Jurnal_fn extends CI_Controller
                 'debet'            => round($this->input->post('debet')[$i]),
                 'kredit'          => round($this->input->post('kredit')[$i])
             );
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
 
-            $jurnal_posting     = "UPDATE jurnal SET stspos=1 WHERE tipe = '$tipe'
+            $jurnal_posting     = "UPDATE jurnaltras SET stspos=1 WHERE tipe = '$tipe'
 			AND  jenis_jurnal = '$jenisjurnal' AND no_reff  = '$noreff' ";
             $this->db->query($jurnal_posting);
 
@@ -916,8 +962,6 @@ class Jurnal_fn extends CI_Controller
         }
 
 
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nobuk=nobuk + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
 
         $jurnal_po     = "UPDATE tr_po_payment SET status_jurnal='1' WHERE kd_pembayaran = '$reff' ";
         $this->db->query($jurnal_po);
@@ -934,6 +978,9 @@ class Jurnal_fn extends CI_Controller
 
 
 
+        if (isset($Nomor_JV)) {
+            acc_validate_erp_journal('BUK', $Nomor_JV);
+        }
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
 
@@ -1030,11 +1077,8 @@ class Jurnal_fn extends CI_Controller
             }
         }
 
-        $this->db->where('no_reff', $id);
-        $this->db->where('jenis_jurnal', $ket);
-        $this->db->delete('jurnal');
-
-        $this->db->insert_batch('jurnal', $det_Jurnaltes);
+        $this->load->helper('acc_erp_journal');
+        acc_replace_erp_journal_preview($id, $ket, $det_Jurnaltes);
 
 
         $noreff     = $id;
@@ -1054,6 +1098,19 @@ class Jurnal_fn extends CI_Controller
     }
 
     public function save_jurnal_hutang()
+    {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_jurnal_hutang($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['save' => 0, 'msg' => $message]);
+            }
+        );
+    }
+
+    private function _save_jurnal_hutang(array &$journalLocks)
     {
 
         $post        = $this->input->post();
@@ -1076,7 +1133,7 @@ class Jurnal_fn extends CI_Controller
 
         $this->db->trans_begin();
 
-        $Nomor_JV                = $this->Jurnal_model->get_Nomor_Jurnal_Sales('101', $tgl_inv);
+        $Nomor_JV                = acc_erp_journal_number('JV', $tgl_inv, $journalLocks);
 
 
         $Bln             = substr((string) $tgl_inv, 5, 2);
@@ -1100,7 +1157,7 @@ class Jurnal_fn extends CI_Controller
         );
 
 
-        $this->db->insert(DBACC . '.javh', $dataJVhead);
+        acc_insert_erp_journal_header('JV', $dataJVhead);
 
 
 
@@ -1120,15 +1177,13 @@ class Jurnal_fn extends CI_Controller
                 'debet'            => round($this->input->post('debet')[$i]),
                 'kredit'          => round($this->input->post('kredit')[$i])
             );
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
 
-            $jurnal_posting     = "UPDATE jurnal SET stspos=1 WHERE tipe = '$tipe'
+            $jurnal_posting     = "UPDATE jurnaltras SET stspos=1 WHERE tipe = '$tipe'
 			AND  jenis_jurnal = '$jenisjurnal' AND no_reff  = '$noreff' ";
             $this->db->query($jurnal_posting);
         }
 
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nomorJC=nomorJC + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
 
         $jurnal_inv     = "UPDATE tr_incoming SET status_jurnal='CLS' WHERE id_data = '$reff' ";
         $this->db->query($jurnal_inv);
@@ -1164,6 +1219,9 @@ class Jurnal_fn extends CI_Controller
             $this->db->insert('tr_kartu_hutang', $datahutang);
         }
 
+        if (isset($Nomor_JV)) {
+            acc_validate_erp_journal('JV', $Nomor_JV);
+        }
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
 
@@ -1259,13 +1317,8 @@ class Jurnal_fn extends CI_Controller
             }
         }
 
-        $this->db->where('no_reff', $id);
-        $this->db->where('jenis_jurnal', $ket);
-        $this->db->delete('jurnal');
-
-
-
-        $this->db->insert_batch('jurnal', $det_Jurnaltes);
+        $this->load->helper('acc_erp_journal');
+        acc_replace_erp_journal_preview($id, $ket, $det_Jurnaltes);
 
 
         $noreff     = $id;
@@ -1285,6 +1338,19 @@ class Jurnal_fn extends CI_Controller
     }
 
     public function save_jurnal_delivery()
+    {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_jurnal_delivery($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['save' => 0, 'msg' => $message]);
+            }
+        );
+    }
+
+    private function _save_jurnal_delivery(array &$journalLocks)
     {
 
         $post        = $this->input->post();
@@ -1307,7 +1373,7 @@ class Jurnal_fn extends CI_Controller
 
         $this->db->trans_begin();
 
-        $Nomor_JV                = $this->Jurnal_model->get_Nomor_Jurnal_Sales('101', $tgl_inv);
+        $Nomor_JV                = acc_erp_journal_number('JV', $tgl_inv, $journalLocks);
 
 
         $Bln             = substr((string) $tgl_inv, 5, 2);
@@ -1331,7 +1397,7 @@ class Jurnal_fn extends CI_Controller
         );
 
 
-        $this->db->insert(DBACC . '.javh', $dataJVhead);
+        acc_insert_erp_journal_header('JV', $dataJVhead);
 
 
         for ($i = 0; $i < count($this->input->post('type')); $i++) {
@@ -1351,16 +1417,17 @@ class Jurnal_fn extends CI_Controller
                 'kredit'          => round($this->input->post('kredit')[$i])
             );
 
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
         }
 
 
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nomorJC=nomorJC + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
         $jurnal_inv     = "UPDATE tr_delivery_order SET status_jurnal_do='1' WHERE no_do = '$reff' ";
         $this->db->query($jurnal_inv);
 
 
+        if (isset($Nomor_JV)) {
+            acc_validate_erp_journal('JV', $Nomor_JV);
+        }
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
 
@@ -1455,13 +1522,8 @@ class Jurnal_fn extends CI_Controller
             }
         }
 
-        $this->db->where('no_reff', $id);
-        $this->db->where('jenis_jurnal', $ket);
-        $this->db->delete('jurnal');
-
-
-
-        $this->db->insert_batch('jurnal', $det_Jurnaltes);
+        $this->load->helper('acc_erp_journal');
+        acc_replace_erp_journal_preview($id, $ket, $det_Jurnaltes);
 
 
         $noreff     = $id;
@@ -1481,6 +1543,19 @@ class Jurnal_fn extends CI_Controller
     }
 
     public function save_jurnal_confirmdelivery()
+    {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_jurnal_confirmdelivery($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['save' => 0, 'msg' => $message]);
+            }
+        );
+    }
+
+    private function _save_jurnal_confirmdelivery(array &$journalLocks)
     {
 
         $post        = $this->input->post();
@@ -1503,7 +1578,7 @@ class Jurnal_fn extends CI_Controller
 
         $this->db->trans_begin();
 
-        $Nomor_JV                = $this->Jurnal_model->get_Nomor_Jurnal_Sales('101', $tgl_inv);
+        $Nomor_JV                = acc_erp_journal_number('JV', $tgl_inv, $journalLocks);
 
 
         $Bln             = substr((string) $tgl_inv, 5, 2);
@@ -1527,7 +1602,7 @@ class Jurnal_fn extends CI_Controller
         );
 
 
-        $this->db->insert(DBACC . '.javh', $dataJVhead);
+        acc_insert_erp_journal_header('JV', $dataJVhead);
 
 
         for ($i = 0; $i < count($this->input->post('type')); $i++) {
@@ -1547,16 +1622,17 @@ class Jurnal_fn extends CI_Controller
                 'kredit'          => round($this->input->post('kredit')[$i])
             );
 
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
         }
 
 
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nomorJC=nomorJC + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
         $jurnal_inv     = "UPDATE tr_delivery_order SET status_jurnal_confirm='1' WHERE no_do = '$reff' ";
         $this->db->query($jurnal_inv);
 
 
+        if (isset($Nomor_JV)) {
+            acc_validate_erp_journal('JV', $Nomor_JV);
+        }
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
 
@@ -1707,11 +1783,8 @@ class Jurnal_fn extends CI_Controller
         }
 
 
-        $this->db->where('no_reff', $id);
-        $this->db->where('jenis_jurnal', $ket);
-        $this->db->delete('jurnal');
-
-        $this->db->insert_batch('jurnal', $det_Jurnal);
+        $this->load->helper('acc_erp_journal');
+        acc_replace_erp_journal_preview($id, $ket, $det_Jurnal);
 
 
         $noreff     = $id;

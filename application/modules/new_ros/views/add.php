@@ -1,3 +1,9 @@
+<?php if (!empty($reference_error)) : ?>
+    <div class="alert alert-danger" role="alert">
+        <?= html_escape($reference_error) ?>
+        <a href="<?= site_url('new_ros') ?>" class="alert-link">Back to ROS list</a>
+    </div>
+<?php return; endif; ?>
 <?php
 $ENABLE_ADD    = has_permission('ROS_(Packing_List).Add');
 $ENABLE_MANAGE = has_permission('ROS_(Packing_List).Manage');
@@ -123,6 +129,12 @@ $list_po_data = isset($list_po) ? $list_po : [];
     }
 </style>
 
+<?php if (!empty($reference_repairs)) : ?>
+    <div class="alert alert-warning" role="alert">
+        <?= (int) $reference_repairs ?> outdated PO reference(s) matched the current PO.
+        Review the materials and click Save to update the references.
+    </div>
+<?php endif; ?>
 <div class="card">
     <form id="frm-new-ros" method="post" enctype="multipart/form-data">
         <input type="hidden" name="id_ros" id="id_ros" value="<?= $id_ros ?>">

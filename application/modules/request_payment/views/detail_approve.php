@@ -768,7 +768,7 @@ if ($type == 'expense') {
 							Swal.fire({
 								icon: 'error',
 								title: 'Failed!',
-								text: 'The system failed to approve the request.'
+								text: msg.pesan || 'The system failed to approve the request.'
 							});
 						}
 					},

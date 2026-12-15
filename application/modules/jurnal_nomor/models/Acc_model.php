@@ -19,7 +19,7 @@ class Acc_model extends CI_Model
 		$aMenu		= array();
 		$this->db->select('a.coa, a.nama, b.nama as nama_perkiraan');
 		$this->db->from('ms_coa_category a');
-		$this->db->join(DBACC.'.coa_master b','a.coa=b.no_perkiraan');
+		$this->db->join('acc_master_coa b','a.coa=b.no_perkiraan');
 		$this->db->where('a.tipe',$tipe);
 		if($coa!=''){
 			$this->db->where('a.coa',$coa);
@@ -43,7 +43,7 @@ class Acc_model extends CI_Model
 	function GetcoaCombo($level='5'){
 		$aMenu		= array();
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC.'.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->where('a.level',$level);
 		$this->db->order_by('a.no_perkiraan', 'asc');
 		$query = $this->db->get();
@@ -61,7 +61,7 @@ class Acc_model extends CI_Model
 
 		$kode_cabang	= $this->session->userdata('kode_cabang');
 
-		$query 	= "SELECT * FROM ".DBACC.".coa_master WHERE level='5' 
+		$query 	= "SELECT * FROM acc_master_coa WHERE level='5'
             		ORDER BY no_perkiraan ASC";
 		$query	= $this->db->query($query);
 		if ($query->num_rows() > 0) {
@@ -110,7 +110,7 @@ class Acc_model extends CI_Model
 	function GetJurnalCombo(){
 		$aMenu		= array();
 		$this->db->select('a.kode_master_jurnal, a.nama_jurnal');
-		$this->db->from(DBACC.'.master_oto_jurnal_header a');
+		$this->db->from('acc_master_oto_jurnal_header a');
 		$query = $this->db->get();
 		$results	= $query->result_array();
 		if($results){
@@ -123,7 +123,7 @@ class Acc_model extends CI_Model
 	
 	function GetTemplateJurnal($kodejurnal){
 		$this->db->select('a.*');
-		$this->db->from(DBACC.'.master_oto_jurnal_detail a');
+		$this->db->from('acc_master_oto_jurnal_detail a');
 		$this->db->where('kode_master_jurnal',$kodejurnal);
 		$query = $this->db->get();
 		
@@ -181,7 +181,7 @@ class Acc_model extends CI_Model
 	public function combo_pph_penjualan($level=5){
 		$aMenu		= array();
 		$this->db->select("a.no_perkiraan, a.nama");
-		$this->db->from(DBACC.".coa_master a");
+		$this->db->from("acc_master_coa a");
 		$this->db->where("a.level",$level);
 		$this->db->where("a.no_perkiraan in (select info from ms_generate where tipe='pph_penjualan')",NULL,FALSE);
 		$this->db->order_by("a.no_perkiraan", "asc");
@@ -198,7 +198,7 @@ class Acc_model extends CI_Model
 	public function combo_pph_pembelian($level=5){
 		$aMenu		= array();
 		$this->db->select("a.no_perkiraan, a.nama");
-		$this->db->from(DBACC.".coa_master a");
+		$this->db->from("acc_master_coa a");
 		$this->db->where("a.level",$level);
 		$this->db->where("a.no_perkiraan in (select info from ms_generate where tipe='pph_pembelian')",NULL,FALSE);
 		$this->db->order_by("a.no_perkiraan", "asc");
@@ -215,7 +215,7 @@ class Acc_model extends CI_Model
 	function GetcoaComboNonStock($level='5',$id_divisi=''){
 		$aMenu		= array();
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC.'.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->where('a.level',$level);
 		if($id_divisi!=''){
 			$this->db->where("a.no_perkiraan in (select distinct(coa) coa from ms_coa_budget where (divisi='".$id_divisi."' or divisi='' or divisi IS NULL or divisi='0'))",NULL,FALSE);
@@ -283,7 +283,7 @@ class Acc_model extends CI_Model
 	function GetTemplate(){
 		$aMenu		= array();
 		$this->db->select('a.kode_master_jurnal, a.keterangan_header');
-		$this->db->from(DBACC.'.master_oto_jurnal_header a');
+		$this->db->from('acc_master_oto_jurnal_header a');
 		$this->db->order_by('a.kode_master_jurnal', 'asc');
 		$query = $this->db->get();
 		$results	= $query->result_array();

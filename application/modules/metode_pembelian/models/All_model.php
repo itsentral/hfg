@@ -85,7 +85,7 @@ class All_model extends BF_Model
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		if ($divisi != '') $this->db->where('b.divisi', $divisi);
 		if ($kategori != '') $this->db->where('b.kategori', $kategori);
 		if ($tahun == '') $tahun = date("Y");
@@ -107,7 +107,7 @@ class All_model extends BF_Model
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		if ($divisi != '') $this->db->where('b.divisi', $divisi);
 		if ($kategori != '') $this->db->where('b.kategori', $kategori);
 		if ($tahun == '') $tahun = date("Y");
@@ -127,7 +127,7 @@ class All_model extends BF_Model
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->where('a.level', $level);
 		if ($where != '') $this->db->where($where);
 		$this->db->order_by('a.no_perkiraan', 'asc');
@@ -509,7 +509,7 @@ class All_model extends BF_Model
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC . '.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->join('ms_generate b', 'a.no_perkiraan=b.info');
 		$this->db->where('b.tipe', $tipe);
 		$this->db->order_by('a.no_perkiraan', 'asc');
@@ -538,7 +538,7 @@ class All_model extends BF_Model
 		$aMenu		= array();
 		$this->db->select('a.coa, b.no_perkiraan , b.nama as nama_perkiraan, c.nm_dept');
 		$this->db->from('ms_budget a');
-		$this->db->join(DBACC . '.coa_master b', 'a.coa=b.no_perkiraan');
+		$this->db->join('acc_master_coa b', 'a.coa=b.no_perkiraan');
 		$this->db->join('department c', 'a.divisi=c.id', 'left');
 		$this->db->where("a.kategori", $kategori);
 		$this->db->where("a.tahun", $tahun);
@@ -814,7 +814,7 @@ class All_model extends BF_Model
 		$datacoa = $this->db->query("select coa from ms_petty_cash where nama = '" . $tipe . "'")->row();
 		$coabudget = str_ireplace(";", "','", $datacoa->coa ?? '');
 		$combos = array();
-		$results = $this->db->query("select * from " . DBACC . ".coa_master where no_perkiraan in ('" . $coabudget . "')")->result();
+		$results = $this->db->query("select * from acc_master_coa where no_perkiraan in ('" . $coabudget . "')")->result();
 		if ($results) {
 			foreach ($results as $key) {
 				$combos[$key->no_perkiraan]	= $key->no_perkiraan . ' - ' . $key->nama;
@@ -843,7 +843,7 @@ class All_model extends BF_Model
 		$coa = str_replace(";", "','", $coa_expense->kode_text ?? '');
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
-		$results = $this->db->query("select * from " . DBACC . ".coa_master where no_perkiraan in ('" . $coa . "') order by no_perkiraan")->result_array();
+		$results = $this->db->query("select * from acc_master_coa where no_perkiraan in ('" . $coa . "') order by no_perkiraan")->result_array();
 		if ($results) {
 			foreach ($results as $key => $vals) {
 				$aMenu[(string) ($vals['no_perkiraan'] ?? '')]	= $vals['no_perkiraan'] . ' - ' . $vals['nama'];
@@ -857,7 +857,7 @@ class All_model extends BF_Model
 		$coa = str_replace(";", "','", $coa_expense->kode_text ?? '');
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
-		$results = $this->db->query("select * from " . DBACC . ".coa_master where no_perkiraan in ('" . $coa . "') order by no_perkiraan")->result_array();
+		$results = $this->db->query("select * from acc_master_coa where no_perkiraan in ('" . $coa . "') order by no_perkiraan")->result_array();
 		if ($results) {
 			foreach ($results as $key => $vals) {
 				$aMenu[(string) ($vals['no_perkiraan'] ?? '')]	= $vals['no_perkiraan'] . ' - ' . $vals['nama'];

@@ -548,7 +548,7 @@ class Non_rutin extends Admin_Controller
 			$tingkat_approval = $this->uri->segment(5);
 			$header 	= $this->db->query("SELECT a.*, b.nm_lengkap as nm_pembuat FROM rutin_non_planning_header a LEFT JOIN users b ON b.id_user = a.created_by WHERE a.no_pengajuan='" . $id . "' ")->result();
 			$detail 	= $this->db->query("SELECT * FROM rutin_non_planning_detail WHERE no_pengajuan='" . $id . "' ")->result_array();
-			$datacoa 	= $this->db->query("SELECT a.coa,b.nama FROM coa_category a join " . DBACC . ".coa_master b on a.coa=b.no_perkiraan WHERE a.tipe='NONRUTIN' order by a.coa")->result_array();
+			$datacoa 	= $this->db->query("SELECT a.coa,b.nama FROM coa_category a join acc_master_coa b on a.coa=b.no_perkiraan WHERE a.tipe='NONRUTIN' order by a.coa")->result_array();
 			$satuan		= $this->db->get_where('ms_satuan', array('deleted' => 'N'))->result_array();
 			$tanda 		= (!empty($header)) ? 'Edit' : 'Add';
 			if (!empty($approve)) {
@@ -568,7 +568,7 @@ class Non_rutin extends Admin_Controller
 			endif;
 
 			$this->db->select('no_perkiraan, nama');
-			$this->db->from(DBACC . '.coa_master');
+			$this->db->from('acc_master_coa');
 			if (!empty($coa_pr_dept)) {
 				$this->db->where_in('no_perkiraan', $coa_pr_dept);
 			} else {
@@ -979,7 +979,7 @@ class Non_rutin extends Admin_Controller
 			$tingkat_approval = $this->uri->segment(5);
 			$header 	= $this->db->query("SELECT a.*, b.nm_lengkap as nm_pembuat FROM rutin_non_planning_header a LEFT JOIN users b ON b.id_user = a.created_by WHERE a.no_pengajuan='" . $id . "' ")->result();
 			$detail 	= $this->db->query("SELECT * FROM rutin_non_planning_detail WHERE no_pengajuan='" . $id . "' ")->result_array();
-			$datacoa 	= $this->db->query("SELECT a.coa,b.nama FROM coa_category a join " . DBACC . ".coa_master b on a.coa=b.no_perkiraan WHERE a.tipe='NONRUTIN' order by a.coa")->result_array();
+			$datacoa 	= $this->db->query("SELECT a.coa,b.nama FROM coa_category a join acc_master_coa b on a.coa=b.no_perkiraan WHERE a.tipe='NONRUTIN' order by a.coa")->result_array();
 			$satuan		= $this->db->get_where('ms_satuan', array('deleted' => 'N'))->result_array();
 			$tanda 		= (!empty($header)) ? 'Edit' : 'Add';
 			if (!empty($approve)) {
@@ -999,7 +999,7 @@ class Non_rutin extends Admin_Controller
 			// endif;
 
 			$this->db->select('no_perkiraan, nama');
-			$this->db->from(DBACC . '.coa_master');
+			$this->db->from('acc_master_coa');
 			if (!empty($coa_pr_dept)) {
 				$this->db->where_in('no_perkiraan', $coa_pr_dept);
 			} else {
@@ -1125,7 +1125,7 @@ class Non_rutin extends Admin_Controller
 		$data_session	= $this->session->userdata;
 		$printby		= $this->auth->user_id();
 
-		$header 	= $this->db->query("SELECT a.*, c.nm_lengkap as nm_user, CONCAT(d.no_perkiraan,' - ',d.nama) as nm_coa FROM rutin_non_planning_header a LEFT JOIN users c ON c.id_user = a.created_by LEFT JOIN " . DBACC . ".coa_master d ON d.no_perkiraan = a.coa WHERE a.no_pengajuan='" . $kode_trans . "' ")->result();
+		$header 	= $this->db->query("SELECT a.*, c.nm_lengkap as nm_user, CONCAT(d.no_perkiraan,' - ',d.nama) as nm_coa FROM rutin_non_planning_header a LEFT JOIN users c ON c.id_user = a.created_by LEFT JOIN acc_master_coa d ON d.no_perkiraan = a.coa WHERE a.no_pengajuan='" . $kode_trans . "' ")->result();
 		$detail 	= $this->db->query("SELECT * FROM rutin_non_planning_detail WHERE no_pengajuan='" . $kode_trans . "' ")->result_array();
 		$datacoa 	= $this->db->query("SELECT * FROM coa_category WHERE tipe='NONRUTIN' ")->result_array();
 

@@ -291,8 +291,8 @@ class Asset_planning extends Admin_Controller
 			$id = $this->uri->segment(3);
 			$approve = $this->uri->segment(4);
 			$header = $this->db->query("SELECT * FROM asset_planning WHERE code_plan = '" . $id . "' ")->result();
-			$datacoa = $this->db->like('no_perkiraan', '13', 'after')->get_where(DBACC . '.coa_master', array('level' => '5', 'no_perkiraan not like ' => '1309%'))->result_array();
-			$penyusutan = $this->db->query("SELECT * FROM " . DBACC . ".coa_master WHERE `level`='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
+			$datacoa = $this->db->like('no_perkiraan', '13', 'after')->get_where('acc_master_coa', array('level' => '5', 'no_perkiraan not like ' => '1309%'))->result_array();
+			$penyusutan = $this->db->query("SELECT * FROM acc_master_coa WHERE `level`='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
 			$tanda 			= (!empty($header)) ? 'Edit' : 'Add';
 			// $list_department = $this->db->get(DBHRIS . '.departments')->result_array();
 
@@ -304,7 +304,7 @@ class Asset_planning extends Admin_Controller
 			$jenis_coa = (!empty($data_jenis_coa->coa)) ? $data_jenis_coa->coa : '';
 
 			$this->db->select('a.no_perkiraan, a.nama');
-			$this->db->from(DBACC . '.coa_master a');
+			$this->db->from('acc_master_coa a');
 			$this->db->where_in('a.no_perkiraan', explode(';', (string) $jenis_coa));
 			$data_coa = $this->db->get()->result();
 
@@ -506,8 +506,8 @@ class Asset_planning extends Admin_Controller
 			$id = $this->uri->segment(3);
 			$approve = $this->uri->segment(4);
 			$header = $this->db->query("SELECT * FROM asset_planning WHERE code_plan = '" . $id . "' ")->result();
-			$datacoa = $this->db->like('no_perkiraan', '13', 'after')->get_where(DBACC . '.coa_master', array('level' => '5', 'no_perkiraan not like ' => '1309%'))->result_array();
-			$penyusutan = $this->db->query("SELECT * FROM " . DBACC . ".coa_master WHERE `level`='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
+			$datacoa = $this->db->like('no_perkiraan', '13', 'after')->get_where('acc_master_coa', array('level' => '5', 'no_perkiraan not like ' => '1309%'))->result_array();
+			$penyusutan = $this->db->query("SELECT * FROM acc_master_coa WHERE `level`='5' AND (nama LIKE 'DEPRECIATION%') ORDER BY no_perkiraan ASC")->result_array();
 			$tanda 			= (!empty($header)) ? 'Edit' : 'Add';
 			// $list_department = $this->db->get(DBHRIS . '.departments')->result_array();
 
@@ -519,7 +519,7 @@ class Asset_planning extends Admin_Controller
 			$jenis_coa = (!empty($data_jenis_coa->coa)) ? $data_jenis_coa->coa : '';
 
 			$this->db->select('a.no_perkiraan, a.nama');
-			$this->db->from(DBACC . '.coa_master a');
+			$this->db->from('acc_master_coa a');
 			$this->db->where_in('a.no_perkiraan', explode(';', (string) $jenis_coa));
 			$data_coa = $this->db->get()->result();
 
@@ -549,7 +549,7 @@ class Asset_planning extends Admin_Controller
 	public function get_coa()
 	{
 		$coa = $this->input->post('coa');
-		$get_coa_detail = $this->db->get_where(DBACC . '.coa_master', ['no_perkiraan' => $coa])->row();
+		$get_coa_detail = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $coa])->row();
 		echo json_encode([
 			'nm_coa' => $get_coa_detail->nama
 		]);
