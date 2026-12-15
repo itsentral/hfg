@@ -77,13 +77,13 @@ class Request_mutasi extends Admin_Controller
         $kode_mutasi   = $this->Request_mutasi_model->generate_nopn($tgl);
 
         // Query COA validation langsung dari DBACC
-        $q_bank_asal    = $this->db->query("SELECT * FROM " . DBACC . ".coa_master WHERE no_perkiraan=?", [$dari]);
-        $q_bank_tujuan  = $this->db->query("SELECT * FROM " . DBACC . ".coa_master WHERE no_perkiraan=?", [$ke]);
+        $q_bank_asal    = $this->db->query("SELECT * FROM acc_master_coa WHERE no_perkiraan=?", [$dari]);
+        $q_bank_tujuan  = $this->db->query("SELECT * FROM acc_master_coa WHERE no_perkiraan=?", [$ke]);
 
         if (!$q_bank_asal || !$q_bank_tujuan) {
             echo json_encode([
                 'status' => 2,
-                'pesan'  => 'Database ' . DBACC . ' tidak dapat diakses.'
+                'pesan'  => 'Data Accounting tidak dapat diakses.'
             ]);
             return;
         }
@@ -92,11 +92,11 @@ class Request_mutasi extends Admin_Controller
         $bank_tujuan  = $q_bank_tujuan->row();
 
         if (!$bank_asal) {
-            echo json_encode(['status' => 2, 'pesan' => "COA '$dari' was not found in the database " . DBACC . "."]);
+            echo json_encode(['status' => 2, 'pesan' => "COA '$dari' was not found in Accounting."]);
             return;
         }
         if (!$bank_tujuan) {
-            echo json_encode(['status' => 2, 'pesan' => "COA '$ke' was not found in the database " . DBACC . "."]);
+            echo json_encode(['status' => 2, 'pesan' => "COA '$ke' was not found in Accounting."]);
             return;
         }
 
@@ -181,6 +181,19 @@ class Request_mutasi extends Admin_Controller
 
     public function save_mutasi()
     {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_mutasi($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['status' => 2, 'pesan' => $message]);
+            }
+        );
+    }
+
+    private function _save_mutasi(array &$journalLocks)
+    {
         $this->auth->restrict($this->managePermission);
         $post = $this->input->post();
 
@@ -240,7 +253,7 @@ class Request_mutasi extends Admin_Controller
             return;
         }
 
-        $jurnal_ok = $this->_save_jurnal_mutasi_aktual($kode_aktual, $dari, $ke, $rupiah, $keterangan, $tgl, $request->mata_uang, $nilai_req);
+        $jurnal_ok = $this->_save_jurnal_mutasi_aktual($kode_aktual, $dari, $ke, $rupiah, $keterangan, $tgl, $request->mata_uang, $nilai_req, $journalLocks);
 
         if (!$jurnal_ok) {
             $this->db->trans_rollback();
@@ -278,13 +291,13 @@ class Request_mutasi extends Admin_Controller
     public function get_coa_by_target()
     {
         $query = $this->db->query(
-            "SELECT no_perkiraan, nama FROM " . DBACC . ".coa_master WHERE no_perkiraan LIKE '1101%' ORDER BY no_perkiraan ASC"
+            "SELECT no_perkiraan, nama FROM acc_master_coa WHERE no_perkiraan LIKE '1101%' ORDER BY no_perkiraan ASC"
         );
 
         if (!$query) {
             echo json_encode([
                 'status' => 2,
-                'pesan'  => 'Database ' . DBACC . ' tidak dapat diakses.'
+                'pesan'  => 'Data Accounting tidak dapat diakses.'
             ]);
             return;
         }
@@ -297,14 +310,13 @@ class Request_mutasi extends Admin_Controller
         ]);
     }
 
-    private function _save_jurnal_mutasi_aktual($kode_aktual, $bank_asal, $bank_tujuan, $nilai_idr, $keterangan, $tgl, $mata_uang, $nilai_valas)
+    private function _save_jurnal_mutasi_aktual($kode_aktual, $bank_asal, $bank_tujuan, $nilai_idr, $keterangan, $tgl, $mata_uang, $nilai_valas, array &$journalLocks)
     {
-        $db_name    = DBACC;
         $tgl_jurnal = date('Y-m-d', strtotime((string) $tgl));
-        $Nomor_JV   = $this->Jurnal_model->get_Nomor_Jurnal_BUM('101', $tgl_jurnal, $db_name);
+        $Nomor_JV   = acc_erp_journal_number('BUM', $tgl_jurnal, $journalLocks);
 
         // Header jurnal
-        $this->db->insert($db_name . '.jarh', [
+        acc_insert_erp_journal_header('BUM', [
             'nomor'         => $Nomor_JV,
             'tgl'           => $tgl_jurnal,
             'jml'           => $nilai_idr,
@@ -319,7 +331,7 @@ class Request_mutasi extends Admin_Controller
         ]);
 
         // Detail jurnal: debit bank tujuan, kredit bank asal
-        $this->db->insert_batch($db_name . '.jurnal', [
+        $this->db->insert_batch('acc_jurnal', [
             [
                 'nomor'              => $Nomor_JV,
                 'tanggal'            => $tgl_jurnal,
@@ -351,10 +363,11 @@ class Request_mutasi extends Admin_Controller
         ]);
 
         // Update counter BUM di database dan simpan nomor jurnal ke aktual
-        $this->db->query("UPDATE " . $db_name . ".pastibisa_tb_cabang SET nobum = nobum + 1 WHERE nocab = '101'");
+        acc_validate_erp_journal('BUM', $Nomor_JV);
+
         $this->db->update('tr_request_mutasi_aktual', ['jurnal' => $Nomor_JV, 'jurnal1' => $Nomor_JV], ['kd_mutasi_aktual' => $kode_aktual]);
 
-        return ($this->db->affected_rows() >= 0);
+        return $this->db->trans_status();
     }
 
     public function approval($id)
@@ -474,6 +487,19 @@ class Request_mutasi extends Admin_Controller
 
     public function save_transaksi()
     {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_save_transaksi($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['status' => 2, 'pesan' => $message]);
+            }
+        );
+    }
+
+    private function _save_transaksi(array &$journalLocks)
+    {
         $this->auth->restrict($this->transaksiAddPermission);
         $post   = $this->input->post();
 
@@ -489,13 +515,13 @@ class Request_mutasi extends Admin_Controller
         }
 
         // Query COA validation langsung dari DBACC
-        $q_bank_asal2   = $this->db->query("SELECT * FROM " . DBACC . ".coa_master WHERE no_perkiraan=?", [$dari]);
-        $q_bank_tujuan2 = $this->db->query("SELECT * FROM " . DBACC . ".coa_master WHERE no_perkiraan=?", [$ke]);
+        $q_bank_asal2   = $this->db->query("SELECT * FROM acc_master_coa WHERE no_perkiraan=?", [$dari]);
+        $q_bank_tujuan2 = $this->db->query("SELECT * FROM acc_master_coa WHERE no_perkiraan=?", [$ke]);
 
         if (!$q_bank_asal2 || !$q_bank_tujuan2) {
             echo json_encode([
                 'status' => 2,
-                'pesan'  => 'Database ' . DBACC . ' tidak dapat diakses.'
+                'pesan'  => 'Data Accounting tidak dapat diakses.'
             ]);
             return;
         }
@@ -504,11 +530,11 @@ class Request_mutasi extends Admin_Controller
         $bank_tujuan = $q_bank_tujuan2->row();
 
         if (!$bank_asal) {
-            echo json_encode(['status' => 2, 'pesan' => "COA '$dari' was not found in the database " . DBACC . "."]);
+            echo json_encode(['status' => 2, 'pesan' => "COA '$dari' was not found in Accounting."]);
             return;
         }
         if (!$bank_tujuan) {
-            echo json_encode(['status' => 2, 'pesan' => "COA '$ke' was not found in the database " . DBACC . "."]);
+            echo json_encode(['status' => 2, 'pesan' => "COA '$ke' was not found in Accounting."]);
             return;
         }
 
@@ -545,9 +571,9 @@ class Request_mutasi extends Admin_Controller
             );
         } else {
             if ($jenis == 'keluar') {
-                $jurnal_status = $this->save_jurnal_BUK($kode_mutasi);
+                $jurnal_status = $this->save_jurnal_BUK($kode_mutasi, $journalLocks);
             } elseif ($jenis == 'terima') {
-                $jurnal_status = $this->save_jurnal_BUM($kode_mutasi);
+                $jurnal_status = $this->save_jurnal_BUM($kode_mutasi, $journalLocks);
             } else {
                 $jurnal_status = true;
             }
@@ -572,15 +598,14 @@ class Request_mutasi extends Admin_Controller
         echo json_encode($Arr_Return);
     }
 
-    public function save_jurnal_BUM($kode_mutasi)
+    private function save_jurnal_BUM($kode_mutasi, array &$journalLocks)
     {
         $jurnal     = $this->db->query("SELECT * FROM tr_request_mutasi_admin WHERE kd_mutasi='$kode_mutasi'")->row();
         if (!$jurnal) return false;
 
-        $db_name = DBACC;
-        $Nomor_JV   = $this->Jurnal_model->get_Nomor_Jurnal_BUM('101', $jurnal->tgl_request, $db_name);
+        $Nomor_JV   = acc_erp_journal_number('BUM', $jurnal->tgl_request, $journalLocks);
 
-        $this->db->insert($db_name . '.jarh', [
+        acc_insert_erp_journal_header('BUM', [
             'nomor'         => $Nomor_JV,
             'tgl'           => $jurnal->tgl_request,
             'jml'           => $jurnal->transaksi,
@@ -625,23 +650,23 @@ class Request_mutasi extends Admin_Controller
             ]
         ];
 
-        $this->db->insert_batch($db_name . '.jurnal', $det_Jurnaltes);
-        $this->db->query("UPDATE " . $db_name . ".pastibisa_tb_cabang SET nobum = nobum + 1 WHERE nocab = '101'");
+        $this->db->insert_batch('acc_jurnal', $det_Jurnaltes);
+        acc_validate_erp_journal('BUM', $Nomor_JV);
+
         $this->db->query("UPDATE tr_request_mutasi_admin SET jurnal1 = '$Nomor_JV' WHERE kd_mutasi = '$kode_mutasi'");
 
-        return ($this->db->affected_rows() > 0);
+        return $this->db->trans_status() && $this->db->affected_rows() > 0;
     }
 
-    public function save_jurnal_BUK($kode_mutasi)
+    private function save_jurnal_BUK($kode_mutasi, array &$journalLocks)
     {
         $jurnal         = $this->db->query("SELECT * FROM tr_request_mutasi_admin WHERE kd_mutasi='$kode_mutasi'")->row();
         if (!$jurnal) return false;
 
-        $db_name = DBACC;
-        $Nomor_JV       = $this->Jurnal_model->get_Nomor_Jurnal_BUK2('101', $jurnal->tgl_request, $db_name);
+        $Nomor_JV       = acc_erp_journal_number('BUK', $jurnal->tgl_request, $journalLocks);
         $nokir_debet    = ($jurnal->jenis_transaksi == 'bank') ? '1112-01-01' : $jurnal->bank_asal;
 
-        $this->db->insert($db_name . '.japh', [
+        acc_insert_erp_journal_header('BUK', [
             'nomor'         => $Nomor_JV,
             'tgl'           => $jurnal->tgl_request,
             'jml'           => $jurnal->transaksi,
@@ -686,11 +711,12 @@ class Request_mutasi extends Admin_Controller
             ]
         ];
 
-        $this->db->insert_batch($db_name . '.jurnal', $det_Jurnaltes);
-        $this->db->query("UPDATE " . $db_name . ".pastibisa_tb_cabang SET nobuk = nobuk + 1 WHERE nocab = '101'");
+        $this->db->insert_batch('acc_jurnal', $det_Jurnaltes);
+        acc_validate_erp_journal('BUK', $Nomor_JV);
+
         $this->db->query("UPDATE tr_request_mutasi_admin SET jurnal1 = '$Nomor_JV' WHERE kd_mutasi = '$kode_mutasi'");
 
-        return ($this->db->affected_rows() > 0);
+        return $this->db->trans_status() && $this->db->affected_rows() > 0;
     }
 
             public function printout($kd_mutasi = '')

@@ -89,8 +89,7 @@ class Asset_coa extends Admin_Controller
             $header = $this->db->get_where('asset_coa', array('id' => $id))->result();
 
             // Connect to accounting DB for COA table
-            $acc_db  = $this->load->database('accounting', TRUE);
-            $datacoa = $acc_db->query("SELECT a.no_perkiraan, a.nama FROM coa a WHERE a.level='5' ORDER BY a.no_perkiraan ASC")->result_array();
+            $datacoa = $this->db->query("SELECT a.no_perkiraan, a.nama FROM acc_coa a WHERE a.level='5' ORDER BY a.no_perkiraan ASC")->result_array();
 
             $coalist = array('' => '-- Select COA --');
             if (!empty($datacoa)) {

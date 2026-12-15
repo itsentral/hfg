@@ -482,6 +482,19 @@ class Incoming_check_model extends BF_Model
 
     public function process_check_material()
     {
+        $this->load->helper('acc_erp_journal');
+        return acc_run_erp_journal(
+            function (array &$journalLocks) {
+                return $this->_process_check_material($journalLocks);
+            },
+            static function ($message) {
+                echo json_encode(['status' => 0, 'pesan' => $message]);
+            }
+        );
+    }
+
+    private function _process_check_material(array &$journalLocks)
+    {
         $post = $this->input->post();
 
         $this->db->trans_begin();
@@ -809,7 +822,7 @@ class Incoming_check_model extends BF_Model
         $id_vendor          = $iDsupplier;
         $nama_vendor        = $supplier;
 
-        $Nomor_JV                = $this->Jurnal_model->get_Nomor_Jurnal_Sales('101', $tgl_inv);
+        $Nomor_JV                = acc_erp_journal_number('JV', $tgl_inv, $journalLocks);
 
 
         $Bln             = substr((string) $tgl_inv, 5, 2);
@@ -832,7 +845,7 @@ class Incoming_check_model extends BF_Model
             'ho_valid'            => ''
         );
 
-        $this->db->insert(DBACC . '.javh', $dataJVhead);
+        acc_insert_erp_journal_header('JV', $dataJVhead);
 
         for ($i = 0; $i < count($this->input->post('type')); $i++) {
             $tipe = $this->input->post('type')[$i];
@@ -851,11 +864,9 @@ class Incoming_check_model extends BF_Model
                 'created_by'      => $this->auth->user_id(),
                 'created_on'      => date('Y-m-d H:i:s')
             );
-            $this->db->insert(DBACC . '.jurnal', $datadetail);
+            $this->db->insert('acc_jurnal', $datadetail);
         }
 
-        $Qry_Update_Cabang_acc     = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nomorJC=nomorJC + 1 WHERE nocab='101'";
-        $this->db->query($Qry_Update_Cabang_acc);
 
 
 
@@ -878,6 +889,9 @@ class Incoming_check_model extends BF_Model
         $this->db->insert('tr_kartu_hutang', $datahutang);
 
 
+        if (isset($Nomor_JV)) {
+            acc_validate_erp_journal('JV', $Nomor_JV);
+        }
         if ($this->db->trans_status() === FALSE || $valid == 2) {
             $this->db->trans_rollback();
             $msg = 'Sorry, the incoming material QC process failed!';

@@ -72,12 +72,20 @@ class Gl_interface_model extends CI_Model
 
     public function get_details($id)
     {
-        return $this->db->select('a.*, b.nama as nama_coa')
-            ->from('gl_interface_detail a')
-            ->join(DBACC . '.coa_master b', 'a.no_perkiraan = b.no_perkiraan', 'left')
-            ->where('a.id_gl_interface', $id)
-            ->get()
-            ->result_array();
+        $details = $this->db->order_by('id')->get_where('gl_interface_detail', ['id_gl_interface' => $id])->result_array();
+        if (!$details) {
+            return [];
+        }
+
+        $accounts = $this->db->select('no_perkiraan, nama')->order_by('kdcab')
+            ->where_in('no_perkiraan', array_unique(array_column($details, 'no_perkiraan')))
+            ->get('acc_master_coa')->result_array();
+        $names = array_column(array_reverse($accounts), 'nama', 'no_perkiraan');
+        foreach ($details as &$detail) {
+            $detail['nama_coa'] = $names[$detail['no_perkiraan'] ?? ''] ?? null;
+        }
+        unset($detail);
+        return $details;
     }
 
     /**
@@ -92,17 +100,78 @@ class Gl_interface_model extends CI_Model
             ->result_array();
     }
 
+    public function lock_asset_order($po, $department)
+    {
+        $mapping = $this->db->get_where('ms_jurnal_mapping', [
+            'menu' => 'Incoming Asset', 'action' => 'process_incoming_asset',
+        ])->result_array();
+        if (count($mapping) !== 1 || empty($mapping[0]['kode_master_jurnal'])) {
+            throw new DomainException('Incoming Asset was not saved. Ask Accounting to configure the Incoming Asset journal template and mapping first.');
+        }
+        $nonPo = substr($po, 0, 3) === 'NPO';
+        $table = $nonPo ? 'tran_non_po' : 'tran_po';
+        $key = $nonPo ? 'no_non_po' : 'no_po';
+        $tables = [$table . '_header', $table . '_detail', 'warehouse_adjustment', 'warehouse_adjustment_detail',
+            'warehouse_adjustment_check', 'gl_interface', 'gl_interface_detail'];
+        if ($department) $tables[] = 'asset_new';
+        $this->load->helper('acc_nomor');
+        if (acc_non_transactional_tables($tables)) {
+            throw new DomainException('Incoming Asset requires all receipt and journal tables to use InnoDB.');
+        }
+        $header = $this->db->query("SELECT * FROM {$table}_header WHERE $key = ? FOR UPDATE", [$po])->row_array();
+        if (!$header) throw new DomainException('Asset order not found.');
+        $details = $this->db->query("SELECT * FROM {$table}_detail WHERE $key = ? FOR UPDATE", [$po])->result_array();
+        return [$header, array_column($details, null, 'id')];
+    }
+
+    public function asset_receipt_journal($code, $date, $po, array $items)
+    {
+        $total = 0;
+        foreach ($items as $item) {
+            $total += $item['unit_price'] * $item['qty'];
+        }
+        return $this->mapped_journal('Incoming Asset', 'process_incoming_asset', [
+            'kode_trans' => $code, 'no_doc' => $code, 'tanggal' => $date, 'no_po' => $po,
+            'amount' => $total, 'total_nilai' => $total,
+        ]);
+    }
+
+    public function mapped_journal($menu, $action, array $source)
+    {
+        $rows = $this->db->get_where('ms_jurnal_mapping', ['menu' => $menu, 'action' => $action])->result_array();
+        if (count($rows) !== 1 || empty($rows[0]['kode_master_jurnal'])) {
+            throw new DomainException("Check the journal mapping for $menu / $action.");
+        }
+        $source['journal_action'] = $action;
+        $id = $this->generate_jurnal_dari_template($rows[0]['kode_master_jurnal'], $source);
+        if (!$id) {
+            throw new DomainException("Failed to create the journal for $menu / $action. Check the template and accounts.");
+        }
+        $totals = $this->db->query('SELECT SUM(ROUND(debet)) AS d, SUM(ROUND(kredit)) AS k,
+            MIN(LEAST(debet, kredit)) AS minimum FROM gl_interface_detail WHERE id_gl_interface = ?', [$id])->row();
+        if (!$totals || $totals->minimum < 0 || $totals->d <= 0 || $totals->d != $totals->k) {
+            throw new DomainException("Check the amounts and template for $menu / $action. Debit and credit must balance after rounding to rupiah.");
+        }
+        return $id;
+    }
+
+    // Keep the full label in the memo even when a server still uses the old VARCHAR(20).
+    private function transaction_label($label, $code)
+    {
+        $width = $this->db->query("SELECT CHARACTER_MAXIMUM_LENGTH AS width FROM information_schema.columns
+            WHERE table_schema = DATABASE() AND table_name = 'gl_interface' AND column_name = 'jenis_transaksi'")->row();
+        return strlen($label) <= (int) ($width->width ?? 20) ? $label : $code;
+    }
+
     public function generate_jurnal_dari_template($kode_master_jurnal, $data_source)
     {
-        $db_acc = $this->load->database('accounting', TRUE);
-
-        $header = $db_acc->get_where('master_oto_jurnal_header', [
+        $header = $this->db->get_where('acc_master_oto_jurnal_header', [
             'kode_master_jurnal' => $kode_master_jurnal
         ])->row();
 
-        $data_detail = $db_acc
+        $data_detail = $this->db
             ->order_by('urutan', 'ASC')
-            ->get_where('master_oto_jurnal_detail', [
+            ->get_where('acc_master_oto_jurnal_detail', [
                 'kode_master_jurnal' => $kode_master_jurnal
             ])->result();
 
@@ -111,11 +180,14 @@ class Gl_interface_model extends CI_Model
             return false;
         }
 
-        $tgl_now    = $data_source['tanggal'] ?? date('Y-m-d');
+        $tgl_now    = $data_source['tanggal'] ?? $data_source['tgl_bayar'] ?? date('Y-m-d');
         $created_on = date('Y-m-d H:i:s');
         $user_id    = (isset($this->auth)) ? $this->auth->user_id() : 1;
-        $nomor_jv   = $this->_generate_nomor_jv_generic($header->tipe);
+        $nomor_jv   = $this->pending_number();
         $memo_data = [
+            'kode_master_jurnal' => $kode_master_jurnal,
+            'jenis_transaksi' => $header->jenis_transaksi,
+            'action' => $data_source['journal_action'] ?? null,
             'id_supplier'   => $data_source['id_supplier']  ?? ($data_source['id_suplier']   ?? null),
             'nama_supplier' => $data_source['nm_supplier']   ?? ($data_source['nama_supplier'] ?? null),
             'no_reff'       => $data_source['no_doc']        ?? ($data_source['no_po']         ?? null),
@@ -126,20 +198,40 @@ class Gl_interface_model extends CI_Model
             'totalap'       => $data_source['gl_hutang_dagang'] ?? null,
         ];
 
+        if (!empty($data_source['id_receive_invoice'])) {
+            $memo_data['id_receive_invoice'] = (int) $data_source['id_receive_invoice'];
+        }
+
+        // Freeze the payable accounts used by this template at the time of generation.
+        $memo_data['payable_accounts'] = [];
+        foreach ($data_detail as $line) {
+            // ROS payment templates reuse gl_hutang_dagang for prepaid expenses.
+            if (strpos($data_source['journal_action'] ?? '', 'save_payment_ros_') === 0) break;
+            if (in_array($line->field, ['gl_unbill', 'gl_unbill_from_ros', 'gl_hutang_dagang'], true)
+                || ($line->field === 'jumlah_rupiah' && $line->posisi === 'K' && ($data_source['tipe'] ?? '') === 'dp')) {
+                $account = $line->sumber_coa === 'tetap' ? $line->no_perkiraan : ($data_source[$line->field_coa_dinamis ?? ''] ?? null);
+                if (!$account) return false;
+                $memo_data['payable_accounts'][] = $account;
+            }
+        }
+
         // ── Insert Header GL Interface ──
-        $this->db->insert('gl_interface', [
+        $inserted = $this->db->insert('gl_interface', [
             'nomor'           => $nomor_jv,
             'tgl'             => $tgl_now,
             'bulan'           => date('m', strtotime((string) $tgl_now)),
             'tahun'           => date('Y', strtotime((string) $tgl_now)),
-            'kdcab'           => '101',
+            'kdcab'           => $data_source['kdcab'] ?? '101',
             'jenis'           => $header->tipe,
             'keterangan'      => $header->keterangan_header,
-            'jenis_transaksi' => $header->jenis_transaksi,
+            'jenis_transaksi' => $this->transaction_label((string) $header->jenis_transaksi, $kode_master_jurnal),
             'status'          => 'pending',
             'user_id'         => $user_id,
-            'memo'            => json_encode($memo_data),
+            'memo'            => json_encode($memo_data, JSON_THROW_ON_ERROR),
         ]);
+        if (!$inserted) {
+            return false;
+        }
         $id_gl = $this->db->insert_id();
 
         // ── Insert Detail GL Interface, per baris template ──
@@ -151,15 +243,19 @@ class Gl_interface_model extends CI_Model
                 $nominal_kurs = (float) $data_source[$row->field_nominal_kurs];
             }
 
-            $no_reff = $data_source[$row->field_no_reff] ?? null;
+            $no_reff = $data_source[$row->field_no_reff ?? ''] ?? null;
 
             if ($row->sumber_coa === 'tetap') {
                 $no_perkiraan = $row->no_perkiraan;
             } else {
-                $no_perkiraan = $data_source[$row->field_coa_dinamis] ?? null;
+                $no_perkiraan = $data_source[$row->field_coa_dinamis ?? ''] ?? null;
             }
 
-            $coa_row  = $db_acc->get_where('coa_master', ['no_perkiraan' => $no_perkiraan])->row();
+            $coa_row  = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $no_perkiraan])->row();
+            if (!$coa_row && ($nominal != 0 || $nominal_kurs != 0)) {
+                log_message('error', 'Missing account for ' . $kode_master_jurnal . ' / ' . $row->field);
+                return false;
+            }
             $nama_coa = $coa_row->nama ?? $no_perkiraan;
 
             // ── FIX: tentukan posisi final (D/K) ──
@@ -176,7 +272,7 @@ class Gl_interface_model extends CI_Model
                 $nominal_kurs = abs($nominal_kurs);
             }
 
-            $this->db->insert('gl_interface_detail', [
+            $inserted = $this->db->insert('gl_interface_detail', [
                 'id_gl_interface' => $id_gl,
                 'no_batch'        => $nomor_jv,
                 'tipe'            => $header->tipe,
@@ -190,6 +286,9 @@ class Gl_interface_model extends CI_Model
                 'kredit_kurs'     => ($posisi_final === 'K') ? $nominal_kurs : 0,
                 'created_at'      => $created_on,
             ]);
+            if (!$inserted) {
+                return false;
+            }
         }
 
         return $id_gl;
@@ -204,20 +303,18 @@ class Gl_interface_model extends CI_Model
             return false;
         }
 
-        $db_acc     = $this->load->database('accounting', TRUE);
         $tgl_now    = $header_data['tgl'] ?? date('Y-m-d');
-        $created_on = date('Y-m-d H:i:s');
         $jenis      = $header_data['jenis'] ?? 'BUK';
         $user_id    = (isset($this->auth)) ? $this->auth->user_id() : 1;
-        $nomor_jv   = $this->_generate_nomor_jv_generic($jenis);
+        $nomor_jv   = $header_data['nomor'] ?? $this->pending_number();
 
-        $this->db->insert('gl_interface', [
+        $inserted = $this->db->insert('gl_interface', [
             'nomor'           => $nomor_jv,
             'tgl'             => $tgl_now,
             'jml'             => (float) ($header_data['jml'] ?? 0),
             'bulan'           => date('m', strtotime((string) $tgl_now)),
             'tahun'           => date('Y', strtotime((string) $tgl_now)),
-            'kdcab'           => '101',
+            'kdcab'           => $header_data['kdcab'] ?? '101',
             'jenis'           => $jenis,
             'keterangan'      => substr((string) ($header_data['keterangan'] ?? 'Pembayaran Non-PO'), 0, 350),
             'jenis_transaksi' => $header_data['jenis_transaksi'] ?? 'Payment Non-PO',
@@ -225,15 +322,23 @@ class Gl_interface_model extends CI_Model
             'user_id'         => $user_id,
             'memo'            => json_encode($header_data['memo'] ?? []),
         ]);
+        if (!$inserted) {
+            return false;
+        }
         $id_gl = $this->db->insert_id();
+        return $this->insert_manual_details($id_gl, $nomor_jv, $tgl_now, $jenis, $detail_rows) ? $id_gl : false;
+    }
 
+    public function insert_manual_details($id_gl, $nomor_jv, $tgl_now, $jenis, array $detail_rows)
+    {
+        $created_on = date('Y-m-d H:i:s');
         foreach ($detail_rows as $row) {
             $no_perkiraan = $row['no_perkiraan'] ?? '';
-            $coa_row      = $no_perkiraan !== '' ? $db_acc->get_where('coa_master', ['no_perkiraan' => $no_perkiraan])->row() : null;
+            $coa_row      = $no_perkiraan !== '' ? $this->db->get_where('acc_master_coa', ['no_perkiraan' => $no_perkiraan])->row() : null;
             $nama_coa     = $coa_row->nama ?? $no_perkiraan;
             $ket_row      = trim((string) ($row['keterangan'] ?? ''));
 
-            $this->db->insert('gl_interface_detail', [
+            $inserted = $this->db->insert('gl_interface_detail', [
                 'id_gl_interface' => $id_gl,
                 'no_batch'        => $nomor_jv,
                 'tipe'            => $jenis,
@@ -241,53 +346,22 @@ class Gl_interface_model extends CI_Model
                 'no_perkiraan'    => $no_perkiraan,
                 'keterangan'      => substr(($nama_coa !== '' ? $nama_coa . ' | ' : '') . $ket_row, 0, 255),
                 'no_reff'         => $row['no_reff'] ?? null,
+                'no_request'      => $row['no_request'] ?? null,
                 'debet'           => (float) ($row['debet'] ?? 0),
                 'kredit'          => (float) ($row['kredit'] ?? 0),
-                'debet_kurs'      => (float) ($row['debet_kurs'] ?? ($row['debet'] ?? 0)),
-                'kredit_kurs'     => (float) ($row['kredit_kurs'] ?? ($row['kredit'] ?? 0)),
+                'debet_kurs'      => (float) ($row['debet_kurs'] ?? 0),
+                'kredit_kurs'     => (float) ($row['kredit_kurs'] ?? 0),
                 'created_at'      => $created_on,
             ]);
+            if (!$inserted) {
+                return false;
+            }
         }
-
-        return $id_gl;
+        return true;
     }
 
-
-    private function _generate_nomor_jv_generic($tipe)
+    public function pending_number()
     {
-        $db_acc = $this->load->database('accounting', TRUE);
-
-        // Mapping tipe -> prefix nomor & nama kolom counter di pastibisa_tb_cabang
-        $map = [
-            'JV'  => ['prefix' => 'AJV', 'kolom_counter' => 'nomorJC'],
-            'BUK' => ['prefix' => 'ABK', 'kolom_counter' => 'nobuk'],
-            'BUM' => ['prefix' => 'ABM', 'kolom_counter' => 'nobum'],
-        ];
-
-        if (!isset($map[$tipe])) {
-            log_message('error', "_generate_nomor_jv_generic: tipe '$tipe' tidak dikenali");
-            return '101-A' . strtoupper((string) $tipe) . date('ym') . '0001';
-        }
-
-        $prefix        = $map[$tipe]['prefix'];
-        $kolom_counter = $map[$tipe]['kolom_counter'];
-
-        $cabang = $db_acc->query(
-            "SELECT `$kolom_counter` AS counter_val FROM pastibisa_tb_cabang WHERE nocab = '101' LIMIT 1 FOR UPDATE"
-        )->row();
-
-        if (empty($cabang)) {
-            // Fallback jika data cabang belum ada
-            return '101-' . $prefix . date('ym') . '0001';
-        }
-
-        $nomor_urut = (int) $cabang->counter_val + 1;
-        $nomor_jv   = '101-' . $prefix . date('ym') . $nomor_urut;
-
-        $db_acc->query(
-            "UPDATE pastibisa_tb_cabang SET `$kolom_counter` = `$kolom_counter` + 1 WHERE nocab = '101'"
-        );
-
-        return $nomor_jv;
+        return 'GL-' . bin2hex(random_bytes(8));
     }
 }

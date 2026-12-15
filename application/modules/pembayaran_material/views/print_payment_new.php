@@ -120,7 +120,7 @@ date_default_timezone_set("Asia/Bangkok");
 <?php
 $kodebayar	= $headers->no_payment;
 $coabank	= $headers->bank_coa;
-$coa	=  $this->db->query("SELECT * FROM ".DBACC.".coa_master WHERE no_perkiraan = '$coabank' ")->row();
+$coa	=  $this->db->query("SELECT * FROM acc_master_coa WHERE no_perkiraan = '$coabank' ")->row();
 $supplier	=  $this->db->query("SELECT * FROM supplier WHERE id_supplier= '$headers->id_supplier' ")->row();
 ?>
 <table width=800>

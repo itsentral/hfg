@@ -453,13 +453,12 @@ class Production_report extends Admin_Controller
             return 'The journal template for the Production Report has not been created. Please configure it in Master Jurnal Mapping (menu: '
                 . self::JURNAL_MAPPING_MENU . ', action: ' . self::JURNAL_MAPPING_ACTION . ').';
         }
-        $db_acc     = $this->load->database('accounting', TRUE);
-        $tpl_header = $db_acc->get_where('master_oto_jurnal_header', [
+        $tpl_header = $this->db->get_where('acc_master_oto_jurnal_header', [
             'kode_master_jurnal' => $mapping->kode_master_jurnal,
         ])->row();
-        $tpl_detail_count = $db_acc
+        $tpl_detail_count = $this->db
             ->where('kode_master_jurnal', $mapping->kode_master_jurnal)
-            ->count_all_results('master_oto_jurnal_detail');
+            ->count_all_results('acc_master_oto_jurnal_detail');
         if (!$tpl_header || $tpl_detail_count === 0) {
             return "Template jurnal '" . $mapping->kode_master_jurnal . "' for the Production Report is incomplete (header/detail not configured). Please complete it in Master Jurnal.";
         }
@@ -480,8 +479,7 @@ class Production_report extends Admin_Controller
             'menu' => self::JURNAL_MAPPING_MENU, 'action' => self::JURNAL_MAPPING_ACTION,
         ])->row_array();
         if (!$mapping) throw new RuntimeException('Production journal mapping is not available yet.');
-        $acc = $this->load->database('accounting', true);
-        $template = $acc->get_where('master_oto_jurnal_header', [
+        $template = $this->db->get_where('acc_master_oto_jurnal_header', [
             'kode_master_jurnal' => $mapping['kode_master_jurnal'],
         ])->row_array();
         if (!$template) throw new RuntimeException('The production journal template is not available yet.');

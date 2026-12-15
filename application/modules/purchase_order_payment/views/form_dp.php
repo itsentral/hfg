@@ -1,5 +1,6 @@
 <?php $is_view = ($mode === 'view'); ?>
 
+<input type="hidden" name="po_revision" value="<?= html_escape((string) ($data_po['revisi'] ?? '')) ?>">
 <input type="hidden" name="tipe_req" value="dp">
 <input type="hidden" name="id_top" value="<?= $is_view ? $data['id_top']   : $data_po['id_top'] ?>">
 <input type="hidden" name="no_po" value="<?= $is_view ? $data['no_po']    : $data_po['no_po'] ?>">

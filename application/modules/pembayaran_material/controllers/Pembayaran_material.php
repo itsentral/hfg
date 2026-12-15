@@ -203,10 +203,9 @@ class Pembayaran_material extends Admin_Controller
 		$get_mata_uang = $this->db->get_where('mata_uang', ['deleted_by' => 0, 'activation' => 'active'])->result();
 
 		// Ambil list bank dari coa_master (database accounting)
-		$db_acc = $this->load->database('accounting', TRUE);
-		$db_acc->select('no_perkiraan, nama');
-		$db_acc->from('coa_master');
-		$db_acc->where_in('no_perkiraan', [
+		$this->db->select('no_perkiraan, nama');
+		$this->db->from('acc_master_coa');
+		$this->db->where_in('no_perkiraan', [
 			'1101-01-01',
 			'1101-01-02',
 			'1101-01-03',
@@ -239,8 +238,8 @@ class Pembayaran_material extends Admin_Controller
 			'1101-02-22',
 			'1101-02-23'
 		]);
-		$db_acc->order_by('no_perkiraan', 'ASC');
-		$get_bank = $db_acc->get()->result();
+		$this->db->order_by('no_perkiraan', 'ASC');
+		$get_bank = $this->db->get()->result();
 
 		$data = [
 			'id_payment' => implode(',', $id_payment ?? []),
@@ -255,6 +254,19 @@ class Pembayaran_material extends Admin_Controller
 	}
 
 	public function save_payment_new()
+	{
+		$this->load->helper('acc_erp_journal');
+		return acc_run_erp_journal(
+			function (array &$journalLocks) {
+				return $this->_save_payment_new($journalLocks);
+			},
+			static function ($message) {
+				echo json_encode(['status' => 0, 'pesan' => $message]);
+			}
+		);
+	}
+
+	private function _save_payment_new(array &$journalLocks)
 	{
 		$id_req = $this->input->post("id_req");
 		$payment_date = $this->input->post("payment_date");
@@ -313,7 +325,7 @@ class Pembayaran_material extends Admin_Controller
 			);
 
 			$this->All_model->dataSave('purchase_order_request_payment_header', $dataheader);
-			$datajurnal1 = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('1','4','8') order by parameter_no")->result();
+			$datajurnal1 = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('1','4','8') order by parameter_no")->result();
 			$det_Jurnaltes1 = array();
 			$total = 0;
 			foreach ($datajurnal1 as $rec) {
@@ -410,7 +422,7 @@ class Pembayaran_material extends Admin_Controller
 			$tanggal = $payment_date;
 			$Bln	= substr((string) $tanggal, 5, 2);
 			$Thn	= substr((string) $tanggal, 0, 4);
-			$Nomor_JV = $this->Jurnal_model->get_no_buk('101', $tanggal);
+			$Nomor_JV = acc_erp_journal_number('BUK', $tanggal, $journalLocks);
 			foreach ($id_req as $keys) {
 				$this->All_model->DataUpdate('purchase_order_request_payment', array('status' => '2', 'payment_date' => $payment_date, 'no_payment' => $no_payment), array('id' => $keys));
 				$data = $this->db->query("select * from purchase_order_request_payment where id='" . $keys . "'")->row();
@@ -477,9 +489,9 @@ class Pembayaran_material extends Admin_Controller
 				}
 
 				$keterangan		= 'Pembayaran ' . $no_payment;
-				$data_coa 	= $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='3'")->row();
+				$data_coa 	= $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='3'")->row();
 				$data_supplier 	= $this->db->query("select * from supplier where id_supplier='" . $data->id_supplier . "'")->row();
-				$data_coa2 	= $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='2'")->row();
+				$data_coa2 	= $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='2'")->row();
 
 				if ($data->curs_header == 'IDR') {
 					$coahutang = '2101-01-01';
@@ -528,7 +540,7 @@ class Pembayaran_material extends Admin_Controller
 					$this->db->insert('tr_kartu_hutang', $datahutang);
 				}
 
-				$datajurnal1 = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('2','3','5','6','7','9') order by parameter_no")->result();
+				$datajurnal1 = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('2','3','5','6','7','9') order by parameter_no")->result();
 				foreach ($datajurnal1 as $rec) {
 					if ($data->modul == 'PO') {
 						// UANG MUKA
@@ -700,7 +712,7 @@ class Pembayaran_material extends Admin_Controller
 					'nilai_valas_kredit'		=> $vals['nilai_valas_kredit'],
 				);
 				$total = ($total + $vals['debet']);
-				$this->db->insert(DBACC . '.jurnal', $datadetail);
+				$this->db->insert('acc_jurnal', $datadetail);
 			}
 
 			$keterangan		= 'Pembayaran ' . $no_payment;
@@ -718,13 +730,14 @@ class Pembayaran_material extends Admin_Controller
 				'ho_valid'			=> '',
 			);
 
-			$this->db->insert(DBACC . '.japh', $dataJVhead);
-			$Qry_Update_Cabang_acc	 = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nobuk=nobuk + 1 WHERE nocab='101'";
-			$this->db->query($Qry_Update_Cabang_acc);
+			acc_insert_erp_journal_header('BUK', $dataJVhead);
 
 
 			//end auto jurnal
 
+			if (isset($Nomor_JV)) {
+			    acc_validate_erp_journal('BUK', $Nomor_JV);
+			}
 			$this->db->trans_complete();
 			if ($this->db->trans_status()) {
 				$this->db->trans_commit();
@@ -1013,6 +1026,54 @@ class Pembayaran_material extends Admin_Controller
 	// 	}
 	// }
 
+	private function lock_payment_requests(array $ids, array $details, $type)
+	{
+		$ids = array_unique(array_map('intval', $ids));
+		$sql = $this->db->where_in('id', $ids)->order_by('id')->get_compiled_select('request_payment');
+		$rows = $this->db->query($sql . ' FOR UPDATE')->result();
+		if (!$rows || count($ids) !== count($rows)) throw new DomainException('Invalid payment selection.');
+		$selected = array_column($details, 'ids', 'id_payment');
+		$sourceIds = [];
+		foreach ($rows as $row) {
+			if ($row->status !== 'approve management' || $row->tipe !== $rows[0]->tipe) {
+				throw new DomainException('Payment selection changed. Refresh the payment list.');
+			}
+			$isRos = strpos($row->tipe, 'ros_') === 0;
+			$isInvoice = in_array($row->tipe, ['invoice_local', 'invoice_import', 'invoice_dp'], true);
+			$expected = $isRos ? 'ros' : ($isInvoice ? $row->tipe : 'non_po');
+			if ($expected !== $type) throw new DomainException('Incorrect payment type.');
+			if ($type === 'non_po') continue;
+			if (empty($row->ids) || ($selected[$row->id] ?? null) != $row->ids || isset($sourceIds[$row->ids])) {
+				throw new DomainException('Duplicate or mismatched payment detail. Refresh the payment list.');
+			}
+			$sourceIds[$row->ids] = true;
+		}
+		if ($type !== 'non_po') {
+			$table = $type === 'ros' ? 'tr_ros_payment' : 'tr_receive_invoice';
+			$paid = $type === 'ros' ? 'lunas' : 'payment';
+			$sql = $this->db->where_in('id', array_keys($sourceIds))->order_by('id')->get_compiled_select($table);
+			$sources = $this->db->query($sql . ' FOR UPDATE')->result_array();
+			if (count($details) !== count($rows) || count($sources) !== count($rows) || in_array($paid, array_column($sources, 'status'), true)) {
+				throw new DomainException('Payment source is missing or already paid.');
+			}
+		}
+		return $rows;
+	}
+
+	private function commit_payment(array $requests, $number, $journal)
+	{
+		if (!$journal || !$this->db->trans_status()) throw new RuntimeException('Payment failed.');
+		$changes = [];
+		foreach ($requests as $row) {
+			$changes['Request #' . $row->id . ' - Status'] = ['old' => $row->status, 'new' => 'finish'];
+		}
+		write_log('Pembayaran Material', 'Payment', 'Payment saved ' . $number, [
+			'old' => ['status' => $requests[0]->status], 'new' => ['status' => 'finish'],
+			'detail_changes' => $changes, 'id_gl_interface' => $journal,
+		], null, 1);
+		if (!$this->db->trans_status() || !$this->db->trans_commit()) throw new RuntimeException('Payment commit failed.');
+	}
+
 	public function save_payment_po()
 	{
 		$this->auth->restrict($this->managePermission);
@@ -1022,9 +1083,10 @@ class Pembayaran_material extends Admin_Controller
 
 		$post = $this->input->post();
 
-		$this->db->trans_begin();
-
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
 		try {
+			if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
 			// id_payment dari form = ID request_payment (bisa lebih dari 1, dipisah koma)
 			$id_req_arr = [];
 			$raw_ids = explode(',', (string) $post['id_payment']);
@@ -1043,14 +1105,11 @@ class Pembayaran_material extends Admin_Controller
 				}
 			}
 			if (empty($id_req_arr)) {
-				throw new Exception('Request payment data not found.');
+				throw new DomainException('Request payment data not found.');
 			}
 
 			// Ambil data request_payment untuk referensi
-			$req_payment_rows = $this->db->where_in('id', $id_req_arr)->get('request_payment')->result();
-			if (empty($req_payment_rows)) {
-				throw new Exception('Invalid request payment data.');
-			}
+			$req_payment_rows = $this->lock_payment_requests($id_req_arr, $post['dt'] ?? [], 'invoice_dp');
 			$first_req = $req_payment_rows[0];
 			$tipe_payment = $first_req->tipe; // invoice_dp, invoice_import, invoice_local
 
@@ -1069,7 +1128,6 @@ class Pembayaran_material extends Admin_Controller
 			$nilai_bank_idr = $payment_bank * $kurs;
 
 			// Generate no_doc (ID payment_approve) dengan format BK-
-			$db_acc = $this->load->database('accounting', TRUE);
 			$kode_bank = '';
 			$no_doc_payment = $this->Pembayaran_material_model->generate_id_payment_paid($kode_bank, $tgl_bayar);
 
@@ -1134,7 +1192,7 @@ class Pembayaran_material extends Admin_Controller
 
 			// Nama COA Bank
 			$nm_coa_bank = '';
-			$row_bank = $db_acc->get_where('coa_master', ['no_perkiraan' => $bank_coa])->row();
+			$row_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $bank_coa])->row();
 			if (!empty($row_bank)) $nm_coa_bank = $row_bank->nama;
 
 			// id_payment = no_doc dari request_payment (referensi ke PO)
@@ -1281,21 +1339,16 @@ class Pembayaran_material extends Admin_Controller
 				}
 			}
 
+			if (!in_array($loi_po, ['lokal', 'import'], true)) throw new DomainException('Check the purchase order type.');
 			if ($loi_po === 'import') {
 				$action_jurnal = 'save_payment_po_import';
 			} else {
 				$action_jurnal = 'save_payment_po_local';
 			}
 
-			$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Pembayaran Material', 'action' => $action_jurnal])->row();
-			$kode_jurnal = $mapping ? $mapping->kode_master_jurnal : 'BUK002'; // fallback
-			$id_gl = $this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $row_lengkap);
-
-			if ($id_gl === false) {
-				throw new Exception('Failed to generate journal: template ' . $kode_jurnal . ' not found/empty');
-			}
-
-			$this->db->trans_commit();
+			$id_gl = $this->Gl_interface_model->mapped_journal('Pembayaran Material', $action_jurnal, $row_lengkap);
+			$this->commit_payment($req_payment_rows, $no_doc_payment, $id_gl);
+			$this->db->db_debug = $debug;
 
 			ob_end_clean();
 			header('Content-Type: application/json');
@@ -1304,14 +1357,16 @@ class Pembayaran_material extends Admin_Controller
 				'pesan'  => 'Payment saved successfully.'
 			]);
 			exit;
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
 			$this->db->trans_rollback();
+			$this->db->db_debug = $debug;
+			log_message('error', 'Payment save: ' . $e->getMessage());
 
 			ob_end_clean();
 			header('Content-Type: application/json');
 			echo json_encode([
 				'status' => 0,
-				'pesan'  => 'Failed: ' . $e->getMessage()
+				'pesan'  => $e instanceof DomainException ? $e->getMessage() : 'Payment and journal could not be saved.'
 			]);
 			exit;
 		}
@@ -1332,9 +1387,10 @@ class Pembayaran_material extends Admin_Controller
 
 		$post = $this->input->post();
 
-		$this->db->trans_begin();
-
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
 		try {
+			if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
 			// id_payment dari form = ID request_payment (bisa lebih dari 1, dipisah koma)
 			$id_req_arr = [];
 			$raw_ids = explode(',', (string) $post['id_payment']);
@@ -1352,13 +1408,10 @@ class Pembayaran_material extends Admin_Controller
 				}
 			}
 			if (empty($id_req_arr)) {
-				throw new Exception('Request payment data not found.');
+				throw new DomainException('Request payment data not found.');
 			}
 
-			$req_payment_rows = $this->db->where_in('id', $id_req_arr)->get('request_payment')->result();
-			if (empty($req_payment_rows)) {
-				throw new Exception('Invalid request payment data.');
-			}
+			$req_payment_rows = $this->lock_payment_requests($id_req_arr, $post['dt'] ?? [], 'ros');
 			$first_req    = $req_payment_rows[0];
 			$tipe_payment = $first_req->tipe; // ros_bm / ros_ls / ros_insurance / ros_other_cost
 
@@ -1375,7 +1428,6 @@ class Pembayaran_material extends Admin_Controller
 
 			$nilai_bank_idr = $payment_bank * $kurs;
 
-			$db_acc = $this->load->database('accounting', TRUE);
 			$kode_bank = '';
 			$no_doc_payment = $this->Pembayaran_material_model->generate_id_payment_paid($kode_bank, $tgl_bayar);
 
@@ -1399,7 +1451,7 @@ class Pembayaran_material extends Admin_Controller
 			$grand_total = $subtotal + $bank_charge;
 
 			$nm_coa_bank = '';
-			$row_bank = $db_acc->get_where('coa_master', ['no_perkiraan' => $bank_coa])->row();
+			$row_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $bank_coa])->row();
 			if (!empty($row_bank)) $nm_coa_bank = $row_bank->nama;
 
 			$id_payment_val = $first_req->no_doc;
@@ -1543,20 +1595,12 @@ class Pembayaran_material extends Admin_Controller
 				'ros_insurance'  => 'save_payment_ros_insurance',
 				'ros_other_cost' => 'save_payment_ros_other_cost',
 			];
-			$action_jurnal = isset($suffix_map[$tipe_payment]) ? $suffix_map[$tipe_payment] : 'save_payment_ros_bm';
+			$action_jurnal = $suffix_map[$tipe_payment] ?? null;
+			if (!$action_jurnal) throw new DomainException('Invalid ROS payment type.');
 
-			$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Pembayaran Material', 'action' => $action_jurnal])->row();
-			if (!$mapping) {
-				throw new Exception('Journal template for ' . $action_jurnal . ' has not been configured in Master Jurnal Mapping.');
-			}
-			$kode_jurnal = $mapping->kode_master_jurnal;
-			$id_gl = $this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $row_lengkap);
-
-			if ($id_gl === false) {
-				throw new Exception('Failed to generate journal: template ' . $kode_jurnal . ' not found/empty.');
-			}
-
-			$this->db->trans_commit();
+			$id_gl = $this->Gl_interface_model->mapped_journal('Pembayaran Material', $action_jurnal, $row_lengkap);
+			$this->commit_payment($req_payment_rows, $no_doc_payment, $id_gl);
+			$this->db->db_debug = $debug;
 
 			ob_end_clean();
 			header('Content-Type: application/json');
@@ -1565,14 +1609,16 @@ class Pembayaran_material extends Admin_Controller
 				'pesan'  => 'Payment Document Import saved successfully.'
 			]);
 			exit;
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
 			$this->db->trans_rollback();
+			$this->db->db_debug = $debug;
+			log_message('error', 'Payment save: ' . $e->getMessage());
 
 			ob_end_clean();
 			header('Content-Type: application/json');
 			echo json_encode([
 				'status' => 0,
-				'pesan'  => 'Failed: ' . $e->getMessage()
+				'pesan'  => $e instanceof DomainException ? $e->getMessage() : 'Payment and journal could not be saved.'
 			]);
 			exit;
 		}
@@ -1592,9 +1638,10 @@ class Pembayaran_material extends Admin_Controller
 
 		$post = $this->input->post();
 
-		$this->db->trans_begin();
-
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
 		try {
+			if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
 			// id_payment dari form = ID request_payment (bisa lebih dari 1, dipisah koma)
 			$id_req_arr = [];
 			$raw_ids = explode(',', (string) $post['id_payment']);
@@ -1613,14 +1660,11 @@ class Pembayaran_material extends Admin_Controller
 				}
 			}
 			if (empty($id_req_arr)) {
-				throw new Exception('Request payment data not found.');
+				throw new DomainException('Request payment data not found.');
 			}
 
 			// Ambil data request_payment untuk referensi
-			$req_payment_rows = $this->db->where_in('id', $id_req_arr)->get('request_payment')->result();
-			if (empty($req_payment_rows)) {
-				throw new Exception('Invalid request payment data.');
-			}
+			$req_payment_rows = $this->lock_payment_requests($id_req_arr, $post['dt'] ?? [], 'invoice_local');
 			$first_req = $req_payment_rows[0];
 			$tipe_payment = $first_req->tipe; // invoice_local
 
@@ -1639,7 +1683,6 @@ class Pembayaran_material extends Admin_Controller
 			$nilai_bank_idr = $payment_bank * $kurs;
 
 			// Generate no_doc (ID payment_approve) dengan format BK-
-			$db_acc = $this->load->database('accounting', TRUE);
 			$kode_bank = '';
 			$no_doc_payment = $this->Pembayaran_material_model->generate_id_payment_paid($kode_bank, $tgl_bayar);
 
@@ -1691,7 +1734,7 @@ class Pembayaran_material extends Admin_Controller
 
 			// Nama COA Bank
 			$nm_coa_bank = '';
-			$row_bank = $db_acc->get_where('coa_master', ['no_perkiraan' => $bank_coa])->row();
+			$row_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $bank_coa])->row();
 			if (!empty($row_bank)) $nm_coa_bank = $row_bank->nama;
 
 			// id_payment = no_doc dari request_payment (referensi ke PO)
@@ -1823,15 +1866,9 @@ class Pembayaran_material extends Admin_Controller
 			$this->load->model('gl_interface/Gl_interface_model');
 
 			// Invoice Local menggunakan template jurnal BUK003
-			$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Pembayaran Material', 'action' => 'save_payment_local'])->row();
-			$kode_jurnal = $mapping ? $mapping->kode_master_jurnal : 'BUK003'; // fallback
-			$id_gl = $this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $row_lengkap);
-
-			if ($id_gl === false) {
-				throw new Exception('Failed to generate journal: template ' . $kode_jurnal . ' not found/empty');
-			}
-
-			$this->db->trans_commit();
+			$id_gl = $this->Gl_interface_model->mapped_journal('Pembayaran Material', 'save_payment_local', $row_lengkap);
+			$this->commit_payment($req_payment_rows, $no_doc_payment, $id_gl);
+			$this->db->db_debug = $debug;
 
 			ob_end_clean();
 			header('Content-Type: application/json');
@@ -1840,14 +1877,16 @@ class Pembayaran_material extends Admin_Controller
 				'pesan'  => 'Payment saved successfully.'
 			]);
 			exit;
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
 			$this->db->trans_rollback();
+			$this->db->db_debug = $debug;
+			log_message('error', 'Payment save: ' . $e->getMessage());
 
 			ob_end_clean();
 			header('Content-Type: application/json');
 			echo json_encode([
 				'status' => 0,
-				'pesan'  => 'Failed: ' . $e->getMessage()
+				'pesan'  => $e instanceof DomainException ? $e->getMessage() : 'Payment and journal could not be saved.'
 			]);
 			exit;
 		}
@@ -2140,9 +2179,10 @@ class Pembayaran_material extends Admin_Controller
 		if (ob_get_level()) ob_end_clean();
 		$post = $this->input->post();
 
-		$this->db->trans_begin();
-
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
 		try {
+			if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
 			// id_payment dari form = ID request_payment (bisa lebih dari 1, dipisah koma)
 			$id_req_arr = [];
 			$raw_ids = explode(',', (string) $post['id_payment']);
@@ -2161,14 +2201,11 @@ class Pembayaran_material extends Admin_Controller
 				}
 			}
 			if (empty($id_req_arr)) {
-				throw new Exception('Request payment data not found.');
+				throw new DomainException('Request payment data not found.');
 			}
 
 			// Ambil data request_payment untuk referensi
-			$req_payment_rows = $this->db->where_in('id', $id_req_arr)->get('request_payment')->result();
-			if (empty($req_payment_rows)) {
-				throw new Exception('Invalid request payment data.');
-			}
+			$req_payment_rows = $this->lock_payment_requests($id_req_arr, $post['dt'] ?? [], 'invoice_import');
 			$first_req = $req_payment_rows[0];
 
 			$tgl_bayar      = $post['tgl_bayar'];
@@ -2186,7 +2223,6 @@ class Pembayaran_material extends Admin_Controller
 			$nilai_bank_idr = $payment_bank * $kurs;
 
 			// Generate no_doc (ID payment_approve) dengan format BK-
-			$db_acc = $this->load->database('accounting', TRUE);
 			$kode_bank = '';
 			$no_doc_payment = $this->Pembayaran_material_model->generate_id_payment_paid($kode_bank, $tgl_bayar);
 
@@ -2233,7 +2269,7 @@ class Pembayaran_material extends Admin_Controller
 
 			// Nama COA Bank
 			$nm_coa_bank = '';
-			$row_bank = $db_acc->get_where('coa_master', ['no_perkiraan' => $bank_coa])->row();
+			$row_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $bank_coa])->row();
 			if (!empty($row_bank)) $nm_coa_bank = $row_bank->nama;
 
 			// id_payment = no_doc dari request_payment (referensi ke PO)
@@ -2362,14 +2398,9 @@ class Pembayaran_material extends Admin_Controller
 
 			$this->load->model('gl_interface/Gl_interface_model');
 
-			$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Pembayaran Material', 'action' => 'save_payment_import'])->row();
-			$kode_jurnal = $mapping ? $mapping->kode_master_jurnal : 'BUK002'; // fallback
-			$id_gl = $this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $row_lengkap);
-			if ($id_gl === false) {
-				throw new Exception('Failed to generate journal: template BUK002 not found/empty');
-			}
-
-			$this->db->trans_commit();
+			$id_gl = $this->Gl_interface_model->mapped_journal('Pembayaran Material', 'save_payment_import', $row_lengkap);
+			$this->commit_payment($req_payment_rows, $no_doc_payment, $id_gl);
+			$this->db->db_debug = $debug;
 
 			header('Content-Type: application/json');
 			echo json_encode([
@@ -2377,12 +2408,14 @@ class Pembayaran_material extends Admin_Controller
 				'pesan'  => 'Payment Import saved successfully.'
 			]);
 			exit;
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
 			$this->db->trans_rollback();
+			$this->db->db_debug = $debug;
+			log_message('error', 'Payment save: ' . $e->getMessage());
 			header('Content-Type: application/json');
 			echo json_encode([
 				'status' => 0,
-				'pesan'  => 'Failed: ' . $e->getMessage()
+				'pesan'  => $e instanceof DomainException ? $e->getMessage() : 'Payment and journal could not be saved.'
 			]);
 			exit;
 		}
@@ -2398,9 +2431,10 @@ class Pembayaran_material extends Admin_Controller
 		$this->auth->restrict($this->managePermission);
 		ob_start();
 		$post = $this->input->post();
-		$this->db->trans_begin();
-
+		$debug = $this->db->db_debug;
+		$this->db->db_debug = false;
 		try {
+			if (!$this->db->trans_begin()) throw new RuntimeException('Transaction failed.');
 			$id_req_arr = [];
 			$raw_ids    = explode(',', (string) ($post['id_payment'] ?? ''));
 			foreach ($raw_ids as $rid) {
@@ -2417,14 +2451,10 @@ class Pembayaran_material extends Admin_Controller
 				}
 			}
 			if (empty($id_req_arr)) {
-				throw new Exception('Request payment data not found.');
+				throw new DomainException('Request payment data not found.');
 			}
 
-			$req_payment_rows = $this->db->where_in('id', $id_req_arr)->get('request_payment')->result();
-			if (empty($req_payment_rows)) {
-				throw new Exception('Invalid request payment data.');
-			}
-
+			$req_payment_rows = $this->lock_payment_requests($id_req_arr, $post['dt'] ?? [], 'non_po');
 			$first_req    = $req_payment_rows[0];
 			$tipe_payment = $first_req->tipe;
 
@@ -2442,11 +2472,10 @@ class Pembayaran_material extends Admin_Controller
 			$nm_supplier  = $post['nm_supplier_input'] ?? '';
 			$nilai_bank_idr = $payment_bank * $kurs;
 
-			$db_acc     = $this->load->database('accounting', TRUE);
 			$kode_bank  = '';
 			$nm_coa_bank = '';
 			if ($bank_coa !== '') {
-				$row_bank = $db_acc->get_where('coa_master', ['no_perkiraan' => $bank_coa])->row();
+				$row_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $bank_coa])->row();
 				if ($row_bank) {
 					$nm_coa_bank = $row_bank->nama ?? '';
 					$kode_bank   = $row_bank->kode_bank ?? '';
@@ -2625,11 +2654,12 @@ class Pembayaran_material extends Admin_Controller
 			$action_map = 'save_payment_non_po_' . strtolower((string) $tipe_payment);
 			$mapping    = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Pembayaran Material', 'action' => $action_map])->row();
 			if (!$mapping) {
+				$action_map = 'save_payment_non_po';
 				$mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'Pembayaran Material', 'action' => 'save_payment_non_po'])->row();
 			}
 
 			if ($mapping && !empty($mapping->kode_master_jurnal)) {
-				$this->Gl_interface_model->generate_jurnal_dari_template($mapping->kode_master_jurnal, $row_lengkap);
+				$id_gl = $this->Gl_interface_model->mapped_journal('Pembayaran Material', $action_map, $row_lengkap);
 			} else {
 				if ($bank_charge > 0) {
 					$detail_gl[] = [
@@ -2650,7 +2680,7 @@ class Pembayaran_material extends Admin_Controller
 						'kredit'       => $kredit_bank,
 					];
 				}
-				$this->Gl_interface_model->create_manual_jurnal([
+				$id_gl = $this->Gl_interface_model->create_manual_jurnal([
 					'tgl'             => $tgl_bayar,
 					'jml'             => $kredit_bank,
 					'jenis'           => 'BUK',
@@ -2665,9 +2695,12 @@ class Pembayaran_material extends Admin_Controller
 				], $detail_gl);
 			}
 
-			write_log('Pembayaran Material', 'Payment Non-PO', 'Payment Non-PO saved: ' . $no_doc_payment . ' (' . $tipe_payment . ')', ['no_doc' => $no_doc_payment, 'tipe' => $tipe_payment, 'total' => $grand_total], null, 1);
+			if (!$id_gl || !$this->db->trans_status()) {
+				throw new RuntimeException('Unable to prepare the payment journal.');
+			}
 
-			$this->db->trans_commit();
+			$this->commit_payment($req_payment_rows, $no_doc_payment, $id_gl);
+			$this->db->db_debug = $debug;
 
 			ob_end_clean();
 			header('Content-Type: application/json');
@@ -2676,14 +2709,16 @@ class Pembayaran_material extends Admin_Controller
 				'pesan'  => 'Payment Non-PO saved successfully.'
 			]);
 			exit;
-		} catch (Exception $e) {
+		} catch (Throwable $e) {
 			$this->db->trans_rollback();
+			$this->db->db_debug = $debug;
+			log_message('error', 'Payment save: ' . $e->getMessage());
 
 			ob_end_clean();
 			header('Content-Type: application/json');
 			echo json_encode([
 				'status' => 0,
-				'pesan'  => 'Failed: ' . $e->getMessage()
+				'pesan'  => $e instanceof DomainException ? $e->getMessage() : 'Payment and journal could not be saved.'
 			]);
 			exit;
 		}
@@ -2724,10 +2759,9 @@ class Pembayaran_material extends Admin_Controller
 		$get_mata_uang  = $this->db->get_where('mata_uang', ['deleted_by' => 0, 'activation' => 'active'])->result();
 
 		// Ambil list bank dari coa_master
-		$db_acc = $this->load->database('accounting', TRUE);
-		$db_acc->select('no_perkiraan, nama');
-		$db_acc->from('coa_master');
-		$db_acc->where_in('no_perkiraan', [
+		$this->db->select('no_perkiraan, nama');
+		$this->db->from('acc_master_coa');
+		$this->db->where_in('no_perkiraan', [
 			'1101-01-00',
 			'1101-01-01',
 			'1101-01-02',
@@ -2762,8 +2796,8 @@ class Pembayaran_material extends Admin_Controller
 			'1101-02-22',
 			'1101-02-23'
 		]);
-		$db_acc->order_by('no_perkiraan', 'ASC');
-		$get_bank = $db_acc->get()->result();
+		$this->db->order_by('no_perkiraan', 'ASC');
+		$get_bank = $this->db->get()->result();
 
 		$get_payment_header = $this->db
 			->select('a.*')
@@ -2805,6 +2839,19 @@ class Pembayaran_material extends Admin_Controller
 
 	public function save_payment_new_nonmaterial()
 	{
+		$this->load->helper('acc_erp_journal');
+		return acc_run_erp_journal(
+			function (array &$journalLocks) {
+				return $this->_save_payment_new_nonmaterial($journalLocks);
+			},
+			static function ($message) {
+				echo json_encode(['status' => 0, 'pesan' => $message]);
+			}
+		);
+	}
+
+	private function _save_payment_new_nonmaterial(array &$journalLocks)
+	{
 		$id_req = $this->input->post("id_req");
 		$payment_date = $this->input->post("payment_date");
 		$bank_coa = $this->input->post("bank_coa");
@@ -2841,7 +2888,7 @@ class Pembayaran_material extends Admin_Controller
 			$tanggal = $payment_date;
 			$Bln	= substr((string) $tanggal, 5, 2);
 			$Thn	= substr((string) $tanggal, 0, 4);
-			$Nomor_JV = $this->Jurnal_model->get_no_buk('101', $tanggal);
+			$Nomor_JV = acc_erp_journal_number('BUK', $tanggal, $journalLocks);
 
 			$dataheader =  array(
 				'no_payment' => $no_payment,
@@ -2867,7 +2914,7 @@ class Pembayaran_material extends Admin_Controller
 			);
 
 			$this->All_model->dataSave('purchase_order_request_payment_header', $dataheader);
-			$datajurnal1 = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('1','4','8') order by parameter_no")->result();
+			$datajurnal1 = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('1','4','8') order by parameter_no")->result();
 			$det_Jurnaltes1 = array();
 			foreach ($datajurnal1 as $rec) {
 				// CASH BANK
@@ -2976,7 +3023,7 @@ class Pembayaran_material extends Admin_Controller
 					" where no_po='" . $data->no_po . "'");
 
 				$keterangan		= 'Pembayaran ' . $no_payment;
-				$data_coa 	= $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='3'")->row();
+				$data_coa 	= $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='3'")->row();
 				$data_supplier 	= $this->db->query("select * from supplier where id_supplier='" . $data->id_supplier . "'")->row();
 				$datahutang = array(
 					'tipe'       	 => 'BUK',
@@ -3003,7 +3050,7 @@ class Pembayaran_material extends Admin_Controller
 				}
 
 
-				$datajurnal1 = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('2','3','5','6','7','9') order by parameter_no")->result();
+				$datajurnal1 = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no in ('2','3','5','6','7','9') order by parameter_no")->result();
 				foreach ($datajurnal1 as $rec) {
 					if ($data->modul == 'PO') {
 						// UANG MUKA
@@ -3150,7 +3197,7 @@ class Pembayaran_material extends Admin_Controller
 			$tanggal = $payment_date;
 			$Bln	= substr((string) $tanggal, 5, 2);
 			$Thn	= substr((string) $tanggal, 0, 4);
-			$Nomor_JV = $this->Jurnal_model->get_no_buk('101', $tanggal);
+			$Nomor_JV = acc_erp_journal_number('BUK', $tanggal, $journalLocks);
 			$total = 0;
 			foreach ($det_Jurnaltes1 as $vals) {
 				$datadetail = array(
@@ -3164,7 +3211,7 @@ class Pembayaran_material extends Admin_Controller
 					'kredit'		=> $vals['kredit'],
 				);
 				$total = ($total + $vals['debet']);
-				$this->db->insert(DBACC . '.jurnal', $datadetail);
+				$this->db->insert('acc_jurnal', $datadetail);
 			}
 
 			$dataJVhead = array(
@@ -3181,12 +3228,13 @@ class Pembayaran_material extends Admin_Controller
 				'ho_valid'			=> '',
 			);
 
-			$this->db->insert(DBACC . '.japh', $dataJVhead);
-			$Qry_Update_Cabang_acc	 = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nobuk=nobuk + 1 WHERE nocab='101'";
-			$this->db->query($Qry_Update_Cabang_acc);
+			acc_insert_erp_journal_header('BUK', $dataJVhead);
 
 			//end auto jurnal
 
+			if (isset($Nomor_JV)) {
+			    acc_validate_erp_journal('BUK', $Nomor_JV);
+			}
 			$this->db->trans_complete();
 			if ($this->db->trans_status()) {
 				$this->db->trans_commit();
@@ -3290,10 +3338,24 @@ class Pembayaran_material extends Admin_Controller
 
 	public function save_payment()
 	{
+		$this->load->helper('acc_erp_journal');
+		return acc_run_erp_journal(
+			function (array &$journalLocks) {
+				return $this->_save_payment($journalLocks);
+			},
+			static function ($message) {
+				echo json_encode(['status' => 0, 'pesan' => $message]);
+			}
+		);
+	}
+
+	private function _save_payment(array &$journalLocks)
+	{
 		$post = $this->input->post();
 
+		$this->db->trans_begin();
 		try {
-			$get_coa_bank = $this->db->get_where(DBACC . '.coa_master', ['no_perkiraan' => $post['bank']])->row();
+			$get_coa_bank = $this->db->get_where('acc_master_coa', ['no_perkiraan' => $post['bank']])->row();
 			$nm_coa_bank = '';
 			$kode_bank = '';
 			if (!empty($get_coa_bank)) {
@@ -3457,7 +3519,7 @@ class Pembayaran_material extends Admin_Controller
 			$no_reff     = $post['id_payment'];
 			$Username    = $this->auth->user_id();
 
-			$datajurnal1 = $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' order by parameter_no")->result();
+			$datajurnal1 = $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' order by parameter_no")->result();
 			$det_Jurnaltes1 = array();
 			foreach ($datajurnal1 as $rec) {
 				if ($rec->parameter_no == "1") {
@@ -3538,7 +3600,7 @@ class Pembayaran_material extends Admin_Controller
 			$tanggal = $payment_date;
 			$Bln	= substr((string) $tanggal, 5, 2);
 			$Thn	= substr((string) $tanggal, 0, 4);
-			$Nomor_JV = $this->Jurnal_model->get_no_buk('101', $tanggal);
+			$Nomor_JV = acc_erp_journal_number('BUK', $tanggal, $journalLocks);
 			$total = 0;
 			foreach ($det_Jurnaltes1 as $vals) {
 				$datadetail = array(
@@ -3552,7 +3614,7 @@ class Pembayaran_material extends Admin_Controller
 					'kredit'		=> $vals['kredit'],
 				);
 				$total = ($total + $vals['debet']);
-				$insert_jurnal_det = $this->db->insert(DBACC . '.jurnal', $datadetail);
+				$insert_jurnal_det = $this->db->insert('acc_jurnal', $datadetail);
 				if (!$insert_jurnal_det) {
 					throw new Exception('Journal Detail input failed!');
 				}
@@ -3573,14 +3635,9 @@ class Pembayaran_material extends Admin_Controller
 				'ho_valid'			=> '',
 			);
 
-			$insert_japh = $this->db->insert(DBACC . '.japh', $dataJVhead);
-			if (!$insert_japh) {
-				throw new Exception('Insert JAPH gagak !');
-			}
-			$Qry_Update_Cabang_acc	 = "UPDATE " . DBACC . ".pastibisa_tb_cabang SET nobuk=nobuk + 1 WHERE nocab='101'";
-			$this->db->query($Qry_Update_Cabang_acc);
+			acc_insert_erp_journal_header('BUK', $dataJVhead);
 
-			$data_coa 	= $this->db->query("select * from " . DBACC . ".master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='3'")->row();
+			$data_coa 	= $this->db->query("select * from acc_master_oto_jurnal_detail where kode_master_jurnal='" . $jenis_jurnal . "' and parameter_no='3'")->row();
 			$datahutang = array(
 				'tipe'       	 => 'BUK',
 				'nomor'       	 => $Nomor_JV,
@@ -3606,6 +3663,9 @@ class Pembayaran_material extends Admin_Controller
 			$valid = 1;
 			$pesan = 'Congratulations, the data has been paid successfully!';
 			// }
+			if (isset($Nomor_JV)) {
+			    acc_validate_erp_journal('BUK', $Nomor_JV);
+			}
 			$this->db->trans_commit();
 			echo json_encode([
 				'status' => $valid,

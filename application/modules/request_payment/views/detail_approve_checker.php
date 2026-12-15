@@ -803,7 +803,7 @@ if ($type == 'expense') {
                         } else {
                             Swal.fire({
                                 title: "Failed!",
-                                text: "Data Failed to Approve",
+                                text: msg.pesan || "Data Failed to Approve",
                                 icon: "error"
                             });
                         }

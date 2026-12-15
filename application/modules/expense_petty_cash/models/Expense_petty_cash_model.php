@@ -548,7 +548,7 @@ class Expense_petty_cash_model extends BF_Model
             $coa_code = is_array($item) ? $item['coa_code'] : $item->coa_code;
             if (!isset($coa_names[$coa_code])) {
                 $coa_q = $this->db->query(
-                    "SELECT nama FROM " . DBACC . ".coa_master WHERE no_perkiraan = ?",
+                    "SELECT nama FROM acc_master_coa WHERE no_perkiraan = ?",
                     [$coa_code]
                 );
                 $coa_names[$coa_code] = ($coa_q->num_rows() > 0) ? $coa_q->row()->nama : $coa_code;
@@ -650,17 +650,13 @@ class Expense_petty_cash_model extends BF_Model
      *
      * Format: {nocab}-{subcab}JV{yy}{padded_counter}
      *
-     * @param string|null $db_name Database name constant (defaults to DBACC)
      * @return string|false Generated nomor jurnal or false on failure
      */
-    protected function generate_nomor_jurnal_jv($db_name = null)
+    protected function generate_nomor_jurnal_jv()
     {
-        if (empty($db_name)) {
-            $db_name = DBACC;
-        }
         $cabang = '101';
         $query = $this->db->query(
-            "SELECT subcab, nomorJC FROM " . $db_name . ".pastibisa_tb_cabang WHERE nocab = ?",
+            "SELECT subcab, nomorJC FROM acc_pastibisa_tb_cabang WHERE nocab = ?",
             [$cabang]
         );
 

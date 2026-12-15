@@ -88,6 +88,4 @@ defined('EXIT__AUTO_MAX')      or define('EXIT__AUTO_MAX', 125); // highest auto
 // define('RECAPTCHA_SECRET_KEY', '6LcDRiksAAAAAHKuduOF3Gi7lzqy3_CEVqAfcdvb'); 
 defined('RECAPTCHA_SITE_KEY')   or define('RECAPTCHA_SITE_KEY',   '6LfRy6ErAAAAAIh8BomRhCz8Y4iOyR8OIm95qOwA');
 defined('RECAPTCHA_SECRET_KEY') or define('RECAPTCHA_SECRET_KEY', '6LfRy6ErAAAAALA6QN1Gwd8HtnyR0ljIOZuK023B');
-// define('DBACC', 'hirobolt');//version old
-define('DBACC', 'db_hfg_gl_dev'); //gl_hirobolt_manufaktur
 define('DBERP', 'hirobolt');

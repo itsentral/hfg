@@ -1833,6 +1833,37 @@ class Purchase_order extends Admin_Controller
 		$this->db->insert('dt_trans_po', $data);
 	}
 
+	// The caller already holds the PO header lock. A missing input is not a deletion.
+	private function prepare_top_edit($code, array $post)
+	{
+		$old = array_column($this->db->query(
+			'SELECT * FROM tr_top_po WHERE no_po = ? FOR UPDATE', [$code]
+		)->result_array(), null, 'id');
+		$invoiced = array_column($this->db->query(
+			"SELECT id_top FROM tr_receive_invoice WHERE no_po = ? AND tipe = 'dp' FOR UPDATE", [$code]
+		)->result_array(), 'id_top', 'id_top');
+		$remaining = $old;
+		$error = 'Payment terms changed or are already invoiced. Reopen the PO and check the terms.';
+		for ($i = 1; $i <= (int) ($post['num_top'] ?? 0); $i++) {
+			$id = $post['top_id_' . $i] ?? '';
+			if ($id === '') continue;
+			if (!is_scalar($id) || !isset($remaining[$id])) throw new InvalidArgumentException($error);
+			$locked = $old[$id]['status_bayar'] !== null || isset($invoiced[$id]);
+			if ($locked === isset($post['group_top_' . $i])) throw new InvalidArgumentException($error);
+			unset($remaining[$id]);
+		}
+		$removed = $post['removed_top'] ?? [];
+		if (!is_array($removed)) throw new InvalidArgumentException($error);
+		foreach ($removed as $id) {
+			if (!is_scalar($id) || !isset($remaining[$id]) || $remaining[$id]['status_bayar'] !== null || isset($invoiced[$id])) {
+				throw new InvalidArgumentException($error);
+			}
+			unset($remaining[$id]);
+		}
+		if ($remaining) throw new InvalidArgumentException($error);
+		return $old;
+	}
+
 	public function SaveAll()
 	{
 		$this->auth->restrict($this->addPermission);
@@ -1904,6 +1935,7 @@ class Purchase_order extends Admin_Controller
 			$old_details = $this->db->get_where('dt_trans_po', ['no_po' => $code])->result_array();
 			try {
 				if (!$old_po_data) throw new InvalidArgumentException('PO not found.');
+				$old_terms = $this->prepare_top_edit($code, $post);
 				[$removed_details, $detail_sequence] = $this->prepare_po_detail_edit($code, $post['dt'] ?? [], $old_details);
 			} catch (InvalidArgumentException $e) {
 				$this->db->trans_rollback();
@@ -2064,31 +2096,13 @@ class Purchase_order extends Admin_Controller
 			}
 		}
 
-		// 5. Simpan TOP & LC (Hapus dulu jika Edit)
-		// PENTING: baris TOP yang sudah punya status_bayar (bukan NULL) TIDAK boleh dihapus/diubah,
-		// karena field-nya di-disable di view sehingga tidak ikut terkirim saat submit.
-		if ($is_edit) {
-			// Ambil id baris TOP yang terkunci (punya status_bayar) agar LC-nya juga dipertahankan
-			$locked_top = $this->db->select('id')
-				->from('tr_top_po')
-				->where('no_po', $code)
-				->where('status_bayar IS NOT NULL', null, false)
-				->get()->result();
-			$locked_top_ids = array_map(function ($r) {
-				return $r->id;
-			}, $locked_top ?? []);
-
-			// Hapus hanya baris TOP yang BELUM punya status_bayar
-			$this->db->where('no_po', $code)
-				->where('status_bayar IS NULL', null, false)
-				->delete('tr_top_po');
-
-			// Hapus LC milik baris yang dihapus saja (pertahankan LC baris terkunci)
-			$this->db->where('no_po', $code);
-			if (!empty($locked_top_ids)) {
-				$this->db->where_not_in('id_top', $locked_top_ids);
+		$term_changes = [];
+		if ($is_edit && !empty($post['removed_top'])) {
+			$this->db->where('no_po', $code)->where_in('id_top', $post['removed_top'])->delete('tr_po_detail_lc');
+			$this->db->where('no_po', $code)->where_in('id', $post['removed_top'])->delete('tr_top_po');
+			foreach ($post['removed_top'] as $removed) {
+				$term_changes["TOP #$removed"] = ['old' => json_encode($old_terms[$removed]), 'new' => null];
 			}
-			$this->db->delete('tr_po_detail_lc');
 		}
 
 		$num_top = $this->input->post('num_top');
@@ -2110,8 +2124,24 @@ class Purchase_order extends Admin_Controller
 						'created_by' => $this->auth->user_id(),
 						'created_on' => date('Y-m-d H:i:s')
 					];
-					$this->db->insert('tr_top_po', $data_top);
-					$id_top = $this->db->insert_id();
+					$id_top = $is_edit ? ($post['top_id_' . $i] ?? '') : '';
+					if ($id_top !== '') {
+						unset($data_top['created_by'], $data_top['created_on']);
+						foreach ($data_top as $field => $value) {
+							$before = $old_terms[$id_top][$field];
+							if ($before != $value) {
+								$term_changes["TOP #$id_top - $field"] = ['old' => $before, 'new' => $value];
+							}
+						}
+						$this->db->update('tr_top_po', $data_top, ['id' => $id_top, 'no_po' => $code]);
+						if ($tipe_bayar !== 'lc' || isset($detail_lc[$i])) {
+							$this->db->delete('tr_po_detail_lc', ['no_po' => $code, 'id_top' => $id_top]);
+						}
+					} else {
+						$this->db->insert('tr_top_po', $data_top);
+						$id_top = $this->db->insert_id();
+						$term_changes["TOP #$id_top"] = ['old' => null, 'new' => json_encode($data_top)];
+					}
 
 					if ($tipe_bayar === 'lc' && isset($detail_lc[$i])) {
 						$lc = json_decode((string) $detail_lc[$i], true);
@@ -2139,7 +2169,7 @@ class Purchase_order extends Admin_Controller
 			$no_surat_disp = get_po_no_surat($code);
 			if ($is_edit && !empty($old_po_data)) {
 				// Hitung perubahan pada item detail (dt_trans_po)
-				$detail_changes = [];
+				$detail_changes = $term_changes;
 				$old_by_id = [];
 				foreach ($old_details as $od) {
 					$k = $od['id'];
@@ -2208,189 +2238,14 @@ class Purchase_order extends Admin_Controller
 		echo json_encode($status);
 	}
 
+	// Legacy edit URL must use the same PO and TOP validation as the edit form.
 	public function SaveEditPO()
 	{
-		$this->auth->restrict($this->addPermission);
-		$post = $this->input->post();
-
-		$tgl  = $post['tanggal'];
-		$code = $this->Pr_model->generate_code($tgl);
-		$no_surat = $this->Pr_model->BuatNomor($tgl);
-		$nominal_kurs = isset($post['nominal_kurs']) ? str_replace(',', '', $post['nominal_kurs'] ?? '') : 0;
-
-		$this->db->trans_begin();
-
-		$po = $this->db
-			->select('revisi')
-			->get_where('tr_purchase_order', ['no_po' => $post['no_po']], 1)
-			->row();
-		$revisi_baru = $po ? ((int) $po->revisi + 1) : 1;
-
-		$data = [
-			'id_suplier'		=> $post['supplier'],
-			'loi'				=> $post['loi'],
-			'nominal_kurs'		=> $nominal_kurs,
-			'tanggal'			=> $post['tanggal'],
-			'expect_tanggal'	=> date('Y-m-d', strtotime((string) $post['expect_tanggal'])),
-			'term'				=> $post['term'],
-			'cif'				=> $post['cif'],
-			// 'note'				=> $post['note_ket'],
-			'no_pr'				=> $post['no_pr'],
-			'matauang'			=> $post['matauang'],
-			'total_include_ppn'	=> number_format(round_up_po_total($post['totalinppn'] ?? ''), 2, '.', ''),
-			'total_exclude_ppn'	=> str_replace(',', '', $post['totalexppn'] ?? ''),
-			'diskon_khusus'		=> str_replace(',', '', $post['diskonkhusus'] ?? ''),
-			'hargatotal'		=> number_format(round_up_po_total($post['hargatotal'] ?? ''), 2, '.', ''),
-			'diskontotal'		=> str_replace(',', '', $post['diskontotal'] ?? ''),
-			'taxtotal'			=> number_format(round_up_po_total($post['kirim'] ?? ''), 2, '.', ''),
-			'subtotal'			=> number_format(round_up_po_total($post['subtotal'] ?? ''), 2, '.', ''),
-			'total_ppn'			=> str_replace(',', '', $post['ppn'] ?? ''),
-			'total_barang'		=> str_replace(',', '', $post['hargatotal'] ?? ''),
-			'status'			=> '1',
-			'revisi'			=> $revisi_baru,
-			'reject_reason'		=> '',
-			'total_ppn_persen'	=> str_replace(',', '', $post['persenppn'] ?? ''),
-			'persen_disc'		=> str_replace(',', '', $post['persendisc'] ?? ''),
-			'nilai_disc'		=> str_replace(',', '', $post['totaldisc'] ?? ''),
-			'id_dept'		 	=> implode(',', $post['dept'] ?? []),
-			'delivery_address' 	=> $post['delivery_address'],
-			'delivery_date' 	=> $post['delivery_date'],
-			'note' 				=> $post['keterangan']
-		];
-		//Add Data
-		$this->db->update('tr_purchase_order', $data, ['no_po' => $post['no_po']]);
-
-		$valid_qty = 1;
-		$numb1 = 0;
-		foreach ($_POST['dt'] as $used) {
-			$numb1++;
-
-			$dt =  array(
-				'description'			=> $used['description'],
-				'qty'					=> $used['qty'],
-				'hargasatuan'			=> str_replace(",", "", $used['hargasatuan'] ?? ''),
-				'jumlahharga'			=> str_replace(",", "", $used['jumlahharga'] ?? ''),
-				'ppn'					=> str_replace(",", "", $used['nilai_ppn'] ?? ''),
-				'ppn_persen'			=> str_replace(",", "", $used['persen_ppn'] ?? ''),
-				'persen_disc' 			=> str_replace(",", "", $used['disc_persen'] ?? ''),
-				'nilai_disc' 			=> str_replace(",", "", $used['disc_num'] ?? ''),
-				'harga_total'			=> str_replace(",", "", $used['totalharga'] ?? ''),
-				'note'					=> $used['note']
-			);
-
-			if ($valid_qty == 1) {
-				$get_other_po_brg = $this->db->query("SELECT IF(SUM(a.qty) IS NOT NULL, SUM(a.qty), 0) AS other_qty FROM dt_trans_po a WHERE a.idpr = '" . $used['idpr'] . "' AND a.tipe = '" . $used['tipe_pr'] . "'")->row();
-
-				if ($used['tipe_pr'] == 'pr depart') {
-					$get_data_pr = $this->db->query("SELECT IF(qty IS NOT NULL, qty, 0) AS qty_pr FROM rutin_non_planning_detail WHERE id = '" . $used['idpr'] . "'")->row();
-				} else {
-					$get_data_pr = $this->db->query("SELECT IF(propose_purchase IS NOT NULL, propose_purchase, 0) AS qty_pr FROM material_planning_base_on_produksi_detail WHERE id = '" . $used['idpr'] . "'")->row();
-				}
-
-				$qty_all = ($used['qty']);
-
-				if ($qty_all > $get_data_pr->qty_pr) {
-					$valid_qty = 0;
-				}
-			}
-
-
-			$this->db->update('dt_trans_po', $dt, ['id' => $used['id']]);
-			$dataupdate = [
-				'status_po'				=> 'CLS',
-			];
+		if (!$this->input->post('no_po')) {
+			echo json_encode(['status' => 0, 'pesan' => 'Reopen the PO before editing.']);
+			return;
 		}
-
-
-		// 1. Hapus data TOP dan LC lama agar tidak duplikat saat edit
-		$this->db->delete('tr_top_po', ['no_po' => $code]);
-		$this->db->delete('tr_po_detail_lc', ['no_po' => $code]);
-
-		// 2. Ambil input TOP dan LC
-		$num_top = $this->input->post('num_top');
-		$detail_lc = $this->input->post('detail_lc');
-
-		if ($num_top > 0 && $num_top !== '') {
-			for ($i = 1; $i <= $num_top; $i++) {
-				if (isset($post['group_top_' . $i])) {
-					$tipe_bayar = $this->input->post('tipe_bayar_' . $i); // Pastikan index sesuai name di view
-					$jatuh_tempo = $this->input->post('jatuh_tempo_' . $i);
-					$data_top = [
-						'no_po'       => $code,
-						'group_top'   => $this->input->post('group_top_' . $i),
-						'progress'    => str_replace(',', '', $this->input->post('progress_' . $i)),
-						'nilai'       => str_replace(',', '', $this->input->post('nilai_top_' . $i)),
-						'keterangan'  => $this->input->post('keterangan_top_' . $i),
-						'tipe_bayar'  => $tipe_bayar,
-						'jatuh_tempo' => (!empty($jatuh_tempo)) ? $jatuh_tempo : NULL,
-						'created_by'  => $this->auth->user_id(),
-						'created_on'  => date('Y-m-d H:i:s')
-					];
-
-					$this->db->insert('tr_top_po', $data_top);
-					$id_top = $this->db->insert_id();
-
-					// 3. Logika LC (Letter of Credit) jika tipe bayar adalah LC
-					if ($tipe_bayar === 'lc' && isset($detail_lc[$i])) {
-						$lc = json_decode((string) $detail_lc[$i], true);
-
-						if (!empty($lc)) {
-							$data_lc = [
-								'id_top'            => $id_top,
-								'no_po'             => $code,
-								'no_credit'         => $lc['no_credit'],
-								'issue_date'        => $lc['issue_date'],
-								'expiry_date'       => $lc['expiry_date'],
-								'value_contract'    => str_replace(',', '', $lc['value_contract'] ?? ''),
-								'tolerance_plus'    => $lc['tolerance_plus'],
-								'tolerance_minus'   => $lc['tolerance_minus'],
-								'type_of_lc'        => $lc['type_of_lc'],
-								'valid_usen_until'  => $lc['valid_usen_until'],
-								'bank_sender'       => $lc['bank_sender'],
-								'bank_receiver'     => $lc['bank_receiver'],
-								'latest_shipment'   => $lc['latest_shipment'],
-								'no_sales_contract' => $lc['no_sales_contract'],
-								'created_by'        => $this->auth->user_id(),
-								'created_on'        => date('Y-m-d H:i:s')
-							];
-
-							$insert_detail_lc = $this->db->insert('tr_po_detail_lc', $data_lc);
-
-							if (!$insert_detail_lc) {
-								$this->db->trans_rollback();
-								echo json_encode([
-									'status' => 0,
-									'pesan'  => 'Failed to save LC detail: ' . $this->db->error()['message']
-								]);
-								exit;
-							}
-						}
-					}
-				}
-			}
-		}
-
-		if ($this->db->trans_status() === FALSE || $valid_qty == '0') {
-			$this->db->trans_rollback();
-			$msg = 'Failed to save item.';
-			if ($valid_qty == '0') {
-				$msg = 'PO Qty exceeds PR Qty!';
-			}
-			$status	= array(
-				'pesan'		=> $msg,
-				'code' => $code,
-				'status'	=> 0
-			);
-		} else {
-			$this->db->trans_commit();
-			$status	= array(
-				'pesan'		=> 'Item saved successfully.',
-				'code' => $code,
-				'status'	=> 1
-			);
-		}
-
-		echo json_encode($status);
+		$this->SaveAll();
 	}
 
 	public function SaveEdit()

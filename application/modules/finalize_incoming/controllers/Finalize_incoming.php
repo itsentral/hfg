@@ -357,12 +357,21 @@ class Finalize_incoming extends Admin_Controller
             return;
         }
 
-        $this->db->update('tr_ros_header', [
+        $update = [
             'status_incoming' => 'saved',
             'revised_by'      => $this->auth->user_id(),
             'revised_date'    => date('Y-m-d H:i:s'),
             'revision_note'   => $note,
-        ], ['id' => $no_ros]);
+        ];
+
+        $this->db->update('tr_ros_header', $update, ['id' => $no_ros, 'status' => '1', 'status_incoming' => 'submitted']);
+        if ($this->db->affected_rows() !== 1) {
+            echo json_encode(['status' => 0, 'pesan' => 'The ROS has already been processed. Refresh the list.']);
+            return;
+        }
+        write_log('Finalize Incoming', 'Edit', 'ROS revisi ' . $no_ros, [
+            'old' => (array) $ros_header, 'new' => array_replace((array) $ros_header, $update),
+        ], null, 1);
 
         echo json_encode(['status' => 1, 'pesan' => 'Data has been returned to Incoming for revision.']);
     }
@@ -1279,17 +1288,6 @@ class Finalize_incoming extends Admin_Controller
             }
         }
 
-        // Update status_qc dari modal finalize (hanya penanda)
-        foreach ($coils as &$c) {
-            if (isset($qc_map[(string) ($c['no_coil'] ?? '')])) {
-                $c['status_qc'] = $qc_map[(string) ($c['no_coil'] ?? '')];
-                $this->db->update('tr_ros_material_coil', [
-                    'status_qc' => $c['status_qc'],
-                ], ['id' => (int) $c['id_ros_material_coil']]);
-            }
-        }
-        unset($c);
-
         // Validasi template jurnal — harus sudah dikonfigurasi sebelum proses
         $po_row   = $this->db->get_where('tr_purchase_order', ['no_po' => $ros_header->no_po])->row();
         $is_lokal = ($po_row && strtolower((string) $po_row->loi) === 'lokal');
@@ -1312,15 +1310,14 @@ class Finalize_incoming extends Admin_Controller
         }
 
         // ── Validasi header & detail template jurnal juga sudah lengkap ──
-        $db_acc = $this->load->database('accounting', TRUE);
 
-        $tpl_header = $db_acc->get_where('master_oto_jurnal_header', [
+        $tpl_header = $this->db->get_where('acc_master_oto_jurnal_header', [
             'kode_master_jurnal' => $jurnal_mapping->kode_master_jurnal
         ])->row();
 
-        $tpl_detail_count = $db_acc
+        $tpl_detail_count = $this->db
             ->where('kode_master_jurnal', $jurnal_mapping->kode_master_jurnal)
-            ->count_all_results('master_oto_jurnal_detail');
+            ->count_all_results('acc_master_oto_jurnal_detail');
 
         if (!$tpl_header || $tpl_detail_count === 0) {
             ob_clean();
@@ -1359,9 +1356,24 @@ class Finalize_incoming extends Admin_Controller
             exit;
         }
 
-        $this->db->trans_begin();
-
+        $debug = $this->db->db_debug;
+        $this->db->db_debug = false;
         try {
+            if (!$this->db->trans_begin()) throw new RuntimeException('Cannot start incoming transaction.');
+            $locked = $this->db->query('SELECT * FROM tr_ros_header WHERE id = ? FOR UPDATE', [$no_ros])->row();
+            if (!$locked || $locked != $ros_header) {
+                throw new DomainException('The ROS has changed. Reload Finalize Incoming.');
+            }
+            $changes = [];
+            foreach ($coils as &$coil) {
+                $qc = $qc_map[(string) ($coil['no_coil'] ?? '')] ?? null;
+                if ($qc === null || $qc === $coil['status_qc']) continue;
+                $id = (int) $coil['id_ros_material_coil'];
+                $changes["Coil #$id - Status QC"] = ['old' => $coil['status_qc'], 'new' => $qc];
+                $this->db->update('tr_ros_material_coil', ['status_qc' => $qc], ['id' => $id]);
+                $coil['status_qc'] = $qc;
+            }
+            unset($coil);
             $kode_incoming      = $this->Finalize_incoming_model->generate_id_incoming();
             $total_berat        = 0;
             $total_nilai_inc    = 0;
@@ -1641,23 +1653,9 @@ class Finalize_incoming extends Admin_Controller
             'status_incoming' => 'closed',
         ], ['id' => $no_ros]);
 
-        if ($this->db->trans_status() === FALSE) {
-            throw new Exception('Database transaction failed saat menyimpan data incoming.');
-        }
-        $this->db->trans_commit();
-        } catch (Exception $e) {
-            $this->db->trans_rollback();
-            ob_clean();
-            header('Content-Type: application/json');
-            echo json_encode(['status' => 0, 'pesan' => 'Finalize Incoming process failed: ' . $e->getMessage()]);
-            return;
-        }
-
-        // Generate jurnal
-        $jurnal_error = null;
-        if ($total_nilai_inc > 0) {
-            try {
-                $this->_generate_jurnal_incoming(
+            $journal = null;
+            if ($total_nilai_inc > 0) {
+                $journal = $this->_generate_jurnal_incoming(
                     $kode_incoming,
                     $ros_header->no_po,
                     $ros_header->no_surat ?? '',
@@ -1672,146 +1670,32 @@ class Finalize_incoming extends Admin_Controller
                     $value_inc_sli,   // ★ BARU
                     round((float) ($ros_header->gl_hutang_forwarding ?? 0), 2) // ★ BARU
                 );
-            } catch (Exception $e) {
-                $jurnal_error = $e->getMessage();
-                log_message('error', 'GL error finalize_incoming ' . $kode_incoming . ': ' . $jurnal_error);
             }
+            if (!$this->db->trans_status() || !$this->db->trans_commit()) {
+                throw new RuntimeException('Could not save incoming and journal.');
+            }
+        } catch (Throwable $e) {
+            $this->db->trans_rollback();
+            log_message('error', 'Finalize incoming: ' . $e->getMessage());
+            ob_clean();
+            header('Content-Type: application/json');
+            $msg = $e instanceof DomainException ? $e->getMessage() : 'Check stock and the incoming journal template.';
+            write_log('Finalize Incoming', 'Edit', 'Finalize failed: ' . $no_ros, ['error' => $msg], null, 0);
+            echo json_encode(['status' => 0, 'pesan' => 'Finalize Incoming failed. ' . $msg]);
+            return;
+        } finally {
+            $this->db->db_debug = $debug;
         }
-
+        write_log('Finalize Incoming', 'Edit', 'Finalized: ' . $kode_incoming, [
+            'old' => (array) $locked, 'new' => array_replace((array) $locked, ['status_incoming' => 'closed']),
+            'detail_changes' => $changes + ['GL Interface ID' => ['old' => null, 'new' => $journal]]
+        ], null, 1);
         ob_clean();
         header('Content-Type: application/json');
-
-        if ($jurnal_error) {
-            echo json_encode(['status' => 2, 'pesan' => 'Finalize successful, but GL Interface failed: ' . $jurnal_error]);
-        } else {
-            echo json_encode(['status' => 1, 'pesan' => 'Finalize successful! Stock and journal have been processed.']);
-        }
-        exit;
+        echo json_encode(['status' => 1, 'pesan' => 'Incoming finalized successfully.']);
     }
 
-    // public function _generate_jurnal_incoming(
-    //     $kode_trans,
-    //     $no_po,
-    //     $no_surat,
-    //     $id_supplier,
-    //     $no_ros,
-    //     array $details,
-    //     $gl_advance_purchase = 0,
-    //     $gl_persediaan_intransit = 0,
-    //     $gl_unbill = 0
-    // ) {
-    //     // Hitung value per gudang dari details (tetap dipakai utk validasi & value_inc_pro/sli)
-    //     $value_inc_pro = 0;
-    //     $value_inc_sli = 0;
-    //     $total_kredit  = 0;
-
-    //     foreach ($details as $d) {
-    //         if ($d['status_qc'] !== 'OK') continue;
-
-    //         $kd = strtoupper(trim($d['kd_gudang_ke']));
-    //         if ($kd === 'SLI') {
-    //             $value_inc_sli += (float) $d['price_per_coil'];
-    //         } else {
-    //             $value_inc_pro += (float) $d['price_per_coil'];
-    //         }
-    //         $total_kredit += (float) $d['price_per_coil'];
-    //     }
-
-    //     // Round setelah akumulasi
-    //     $value_inc_pro = round($value_inc_pro, 2);
-    //     $value_inc_sli = round($value_inc_sli, 2);
-    //     $total_kredit  = round($total_kredit, 2);
-
-    //     // Round nilai GL dari ROS (jaga-jaga kalau caller belum round)
-    //     $gl_advance_purchase     = round((float) $gl_advance_purchase, 2);
-    //     $gl_persediaan_intransit = round((float) $gl_persediaan_intransit, 2);
-    //     $gl_unbill               = round((float) $gl_unbill, 2);
-
-    //     if ($total_kredit <= 0) {
-    //         // Tidak ada nilai fisik yang perlu dijurnal (semua reject / nilai 0).
-    //         log_message('info', "Skip generate jurnal incoming {$kode_trans}: total_kredit = 0 (kemungkinan semua coil status_qc != OK).");
-    //         return;
-    //     }
-
-    //     // Tentukan tipe PO: Lokal atau Import
-    //     $po_row   = $this->db->get_where('tr_purchase_order', ['no_po' => $no_po])->row();
-    //     $is_lokal = ($po_row && strtolower($po_row->loi) === 'lokal');
-
-    //     // Lookup mapping berdasarkan tipe (action berbeda untuk lokal/import)
-    //     $action_key = $is_lokal ? 'finalize_lokal' : 'finalize_import';
-    //     $mapping = $this->db->get_where('ms_jurnal_mapping', [
-    //         'menu'   => 'finalize_incoming',
-    //         'action' => $action_key
-    //     ])->row();
-
-    //     $tipe_label = $is_lokal ? 'Lokal' : 'Import';
-
-    //     if (!$mapping) {
-    //         // Template jurnal belum dikonfigurasi — block proses
-    //         throw new Exception("Template jurnal untuk Incoming {$tipe_label} belum dibuat. Silakan konfigurasi di ms_jurnal_mapping (menu: finalize_incoming, action: {$action_key}).");
-    //     }
-
-    //     // ── Validasi tambahan: pastikan header & detail template jurnal juga sudah lengkap ──
-    //     // (ms_jurnal_mapping hanya menyimpan pointer kode_master_jurnal;
-    //     //  isi template sebenarnya ada di master_oto_jurnal_header/_detail)
-    //     $db_acc = $this->load->database('accounting', TRUE);
-
-    //     $tpl_header = $db_acc->get_where('master_oto_jurnal_header', [
-    //         'kode_master_jurnal' => $mapping->kode_master_jurnal
-    //     ])->row();
-
-    //     $tpl_detail_count = $db_acc
-    //         ->where('kode_master_jurnal', $mapping->kode_master_jurnal)
-    //         ->count_all_results('master_oto_jurnal_detail');
-
-    //     if (!$tpl_header || $tpl_detail_count === 0) {
-    //         throw new Exception("Journal template '{$mapping->kode_master_jurnal}' for Incoming {$tipe_label} belum lengkap (header/detail belum dikonfigurasi). Silakan lengkapi di menu Master Jurnal Template.");
-    //     }
-
-    //     // ── Gunakan generate_jurnal_dari_template ──
-    //     $this->load->model('gl_interface/Gl_interface_model');
-
-    //     $supplier      = $this->db->get_where('new_supplier', ['kode_supplier' => $id_supplier])->row();
-    //     $supplier_name = $supplier ? $supplier->nama : '-';
-
-    //     $data_source = [
-    //         'tanggal'        => date('Y-m-d'),
-    //         'no_po'          => $no_po,
-    //         'no_surat'       => $no_surat,
-    //         'id_supplier'    => $id_supplier,
-    //         'nm_supplier'    => $supplier_name,
-    //         'no_ros'         => $no_ros,
-    //         'kode_trans'     => $kode_trans,
-    //         'no_request'     => $kode_trans,
-    //         'no_doc'         => $no_po,
-    //         'value_inc_pro'  => $value_inc_pro,
-    //         'value_inc_sli'  => $value_inc_sli,
-
-    //         // ── Samakan nama key dengan field di master_oto_jurnal_detail ──
-    //         'gl_advance_purchase_from_ros'     => $gl_advance_purchase,
-    //         'gl_persediaan_intransit_from_ros' => $gl_persediaan_intransit,
-    //         'gl_unbill_from_ros'               => $gl_unbill,
-
-    //         'loi'            => $tipe_label,
-    //     ];
-
-    //     $kode_jurnal = $mapping->kode_master_jurnal;
-    //     $id_gl = $this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $data_source);
-
-    //     // Safety net: kalau meski sudah divalidasi di atas, generate_jurnal_dari_template
-    //     // tetap return false (misal race condition template dihapus di tengah proses),
-    //     // jangan biarkan finalize() melaporkan sukses.
-
-    //     if ($id_gl === false) {
-    //         throw new Exception("Gagal generate jurnal dari template '{$kode_jurnal}' for Incoming {$tipe_label}.");
-    //     }
-    // }
-
-    /* ============================================================================
- * B. MODUL INCOMING — GANTI FUNGSI _generate_jurnal_incoming() SECARA UTUH
- * ========================================================================= */
-
-    public function _generate_jurnal_incoming(
+    private function _generate_jurnal_incoming(
         $kode_trans,
         $no_po,
         $no_surat,
@@ -1855,8 +1739,7 @@ class Finalize_incoming extends Admin_Controller
         $gl_pembulatan           = round((float) $gl_pembulatan, 2); // ★ BARU
 
         if ($total_kredit <= 0) {
-            log_message('info', "Skip generate jurnal incoming {$kode_trans}: total_kredit = 0 (kemungkinan semua coil status_qc != OK).");
-            return;
+            throw new DomainException('Check the incoming value allocation before posting the journal.');
         }
 
         // Tentukan tipe PO: Lokal atau Import
@@ -1864,30 +1747,8 @@ class Finalize_incoming extends Admin_Controller
         $is_lokal = ($po_row && strtolower((string) $po_row->loi) === 'lokal');
 
         $action_key = $is_lokal ? 'finalize_lokal' : 'finalize_import';
-        $mapping = $this->db->get_where('ms_jurnal_mapping', [
-            'menu'   => 'finalize_incoming',
-            'action' => $action_key
-        ])->row();
-
+        if (!$po_row) throw new DomainException('Incoming PO not found.');
         $tipe_label = $is_lokal ? 'Lokal' : 'Import';
-
-        if (!$mapping) {
-            throw new Exception("Journal template for Incoming {$tipe_label} has not been created. Please configure it in ms_jurnal_mapping (menu: finalize_incoming, action: {$action_key}).");
-        }
-
-        $db_acc = $this->load->database('accounting', TRUE);
-
-        $tpl_header = $db_acc->get_where('master_oto_jurnal_header', [
-            'kode_master_jurnal' => $mapping->kode_master_jurnal
-        ])->row();
-
-        $tpl_detail_count = $db_acc
-            ->where('kode_master_jurnal', $mapping->kode_master_jurnal)
-            ->count_all_results('master_oto_jurnal_detail');
-
-        if (!$tpl_header || $tpl_detail_count === 0) {
-            throw new Exception("Journal template '{$mapping->kode_master_jurnal}' for Incoming {$tipe_label} is incomplete (header/detail not configured). Please complete it in the Master Jurnal Template menu.");
-        }
 
         $this->load->model('gl_interface/Gl_interface_model');
 
@@ -1925,11 +1786,6 @@ class Finalize_incoming extends Admin_Controller
             'loi'            => $tipe_label,
         ];
 
-        $kode_jurnal = $mapping->kode_master_jurnal;
-        $id_gl = $this->Gl_interface_model->generate_jurnal_dari_template($kode_jurnal, $data_source);
-
-        if ($id_gl === false) {
-            throw new Exception("Failed to generate journal from template '{$kode_jurnal}' for Incoming {$tipe_label}.");
-        }
+        return $this->Gl_interface_model->mapped_journal('finalize_incoming', $action_key, $data_source);
     }
 }

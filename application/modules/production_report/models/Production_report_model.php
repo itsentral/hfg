@@ -1868,9 +1868,8 @@ class Production_report_model extends CI_Model
         $fields = self::JURNAL_JV016_FIELDS;
         $mapping = $this->db->get_where('ms_jurnal_mapping', ['menu' => 'production_report', 'action' => 'save_production_report'])->row();
         if ($mapping && !empty($mapping->kode_master_jurnal)) {
-            $db_acc = $this->load->database('accounting', TRUE);
-            if ($db_acc && $db_acc->conn_id) {
-                $rows = $db_acc->select('field')->where('kode_master_jurnal', $mapping->kode_master_jurnal)->get('master_oto_jurnal_detail')->result_array();
+            if ($this->db && $this->db->conn_id) {
+                $rows = $this->db->select('field')->where('kode_master_jurnal', $mapping->kode_master_jurnal)->get('acc_master_oto_jurnal_detail')->result_array();
                 foreach ($rows as $r) {
                     if (!empty($r['field'])) {
                         $fields[] = $r['field'];

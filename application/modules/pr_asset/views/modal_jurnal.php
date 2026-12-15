@@ -62,7 +62,7 @@
 					$Loop++;
 					$array_coa=explode("/",$coa_rec);
 					$totalrow=floor($valx['sisa_nilai']*$array_coa[1]/100);
-					$coa_data=$this->db->query("select * from ".DBACC.".coa_master where no_perkiraan='".$array_coa[0]."'")->row();
+					$coa_data=$this->db->query("select * from acc_master_coa where no_perkiraan='".$array_coa[0]."'")->row();
 					$ArrDebit[$Loop]['id_category'] 	= $valx['category'];
 					$ArrDebit[$Loop]['category'] 		= $valx['nm_category'];
 					$ArrDebit[$Loop]['tipe'] 			= "JV";
@@ -100,7 +100,7 @@
 				foreach ($array_kredit as $coa_rec){
 					$Loop++;
 					$array_coa=explode("/",$coa_rec);
-					$coa_data=$this->db->query("select * from ".DBACC.".coa_master where no_perkiraan='".$array_coa[0]."'")->row();
+					$coa_data=$this->db->query("select * from acc_master_coa where no_perkiraan='".$array_coa[0]."'")->row();
 					$ArrKredit[$Loop]['id_category'] 	= $valx['category'];
 					$ArrKredit[$Loop]['category'] 		= $valx['nm_category'];
 					$ArrKredit[$Loop]['tipe'] 			= "JV";

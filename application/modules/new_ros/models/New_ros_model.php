@@ -171,6 +171,49 @@ class New_ros_model extends BF_Model
         ", [$no_po])->result_array();
     }
 
+    // Only persisted draft values may establish a replacement link, never Excel or POST values.
+    public function resolve_draft_references(array $stored, array $poItems)
+    {
+        $resolved = [];
+        $used = [];
+        foreach ($stored as $row) {
+            $id = (string) $row['id_po_detail'];
+            $code = (string) $row['id_barang'];
+            if (!ctype_digit($id) || (int) $id < 1 || $code === '') {
+                throw new InvalidArgumentException('A saved material has an incomplete PO reference. Contact Purchasing.');
+            }
+            if (isset($resolved[$id])) {
+                throw new InvalidArgumentException("Duplicate saved PO detail $id. Contact Purchasing.");
+            }
+            $item = $poItems[$id] ?? null;
+            if (!$item) {
+                $matches = array_filter($poItems, static function ($candidate) use ($code) {
+                    return (string) $candidate['idmaterial'] === $code;
+                });
+                if (count($matches) !== 1) {
+                    throw new InvalidArgumentException("PO detail $id is missing. No unique replacement for $code. Contact Purchasing.");
+                }
+                $item = reset($matches);
+                foreach (['kg_unit', 'unit_price_usd', 'total_value_usd'] as $field) {
+                    if (!is_numeric($row[$field]) || !is_numeric($item[$field])
+                        || $row[$field] != $item[$field]) {
+                        throw new InvalidArgumentException("PO detail $id is missing and $field differs for $code. Contact Purchasing.");
+                    }
+                }
+            }
+            $target = $item['id_po_detail'];
+            if ((string) $item['idmaterial'] !== $code) {
+                throw new InvalidArgumentException("PO detail $id no longer matches $code. Contact Purchasing.");
+            }
+            if (isset($used[$target])) {
+                throw new InvalidArgumentException("Multiple saved materials refer to PO detail $target. Contact Purchasing.");
+            }
+            $used[$target] = true;
+            $resolved[$id] = $target;
+        }
+        return $resolved;
+    }
+
     /**
      * Ambil BM% dari HS Code berdasarkan material dan origin supplier
      * Lookup: new_inventory_4.hscode -> hscode_origin (by supplier country) -> hscode_bm_origin.bm_value

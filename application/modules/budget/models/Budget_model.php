@@ -2,12 +2,10 @@
 
 class Budget_model extends BF_Model
 {
-    protected $db2;
 
     public function __construct()
     {
         parent::__construct();
-        $this->db2 = $this->load->database('accounting', TRUE);
     }
 
     public function get_data_json_asset()
@@ -125,7 +123,6 @@ class Budget_model extends BF_Model
             }
         }
 
-        $db_accounting = $this->db2->database;
 
         $sql = "
             SELECT
@@ -137,7 +134,7 @@ class Budget_model extends BF_Model
                 asset_planning a
                 LEFT JOIN department b ON a.id_dept = b.id
                 LEFT JOIN costcenter c ON a.id_costcenter = c.id_costcenter
-                LEFT JOIN " . $db_accounting . ".coa_master d ON a.coa = d.no_perkiraan
+                LEFT JOIN acc_master_coa d ON a.coa = d.no_perkiraan
             WHERE a.deleted = 'N' " . $where . " AND (
                 a.code_plan LIKE '%" . $this->db->escape_like_str($like_value) . "%'
                 OR a.nama_asset LIKE '%" . $this->db->escape_like_str($like_value) . "%'

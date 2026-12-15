@@ -325,7 +325,7 @@ class Master_model extends BF_Model {
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC.'.coa_master a');
+		$this->db->from('acc_master_coa a');
 		$this->db->where('a.level',$level);
 		$this->db->order_by('a.no_perkiraan', 'asc');
 		$query = $this->db->get();
@@ -342,7 +342,7 @@ class Master_model extends BF_Model {
 		$aMenu		= array();
 		$this->db->select('a.coa, b.no_perkiraan , b.nama as nama_perkiraan, c.nm_dept');
 		$this->db->from('ms_budget a');
-		$this->db->join(DBACC.'.coa_master b','a.coa=b.no_perkiraan');
+		$this->db->join('acc_master_coa b','a.coa=b.no_perkiraan');
 		$this->db->join('department c','a.divisi=c.id','left');
 		if($kategori!='') $this->db->where("a.kategori",$kategori);
 		$this->db->where("a.tahun",$tahun);
@@ -363,7 +363,7 @@ class Master_model extends BF_Model {
 		$aMenu	= array();
 		$aMenu[0] = 'Select An Option';
 		$this->db->select('a.no_perkiraan, a.nama');
-		$this->db->from(DBACC.'.coa_master a');
+		$this->db->from('acc_master_coa a');
 		if($divisi!='') $this->db->where('b.divisi',$divisi);
 		if($kategori!='') $this->db->where('b.kategori',$kategori);
 		if($tahun=='') $tahun=date("Y");
