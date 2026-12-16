@@ -132,11 +132,24 @@ class New_ros extends Admin_Controller
         $this->db->order_by('a.created_on', 'DESC');
         $ros_list = $this->db->get()->result_array();
 
-        // Ambil semua payment untuk ROS-ROS tsb
+        $this->load->helper('ros_bm');
+        $paymentsByRos = $bmIds = [];
+        if ($ros_list) {
+            $payments = $this->db->where_in('id_ros_header', array_column($ros_list, 'id'))
+                ->order_by('id')->get('tr_ros_payment')->result_array();
+            foreach ($payments as $payment) {
+                $paymentsByRos[$payment['id_ros_header']][] = $payment;
+                if ($payment['payment_type'] === 'bm') $bmIds[] = $payment['id'];
+            }
+        }
+        $bmComponents = ros_bm_components_by_payment($this->db, $bmIds);
         $result = [];
         foreach ($ros_list as $ros) {
-            $payments = $this->db->get_where('tr_ros_payment', ['id_ros_header' => $ros['id']])->result_array();
-            $ros['payments'] = $payments;
+            $ros['payments'] = $paymentsByRos[$ros['id']] ?? [];
+            foreach ($ros['payments'] as &$payment) {
+                $payment['bm_components'] = array_values($bmComponents[$payment['id']] ?? []);
+            }
+            unset($payment);
             $result[] = $ros;
         }
 
@@ -726,6 +739,10 @@ class New_ros extends Admin_Controller
             }
         }
 
+        // ── File Excel packing list (diupload via parse_packing_list) ──
+        $pl_file_original = trim((string) ($post['pl_file_original'] ?? ''));
+        $pl_file_hash     = trim((string) ($post['pl_file_hash'] ?? ''));
+
         if ($is_new) {
             $id_ros = $this->New_ros_model->generate_no_ros();
         } else {
@@ -773,6 +790,12 @@ class New_ros extends Admin_Controller
         if ($file_original_name_pib) {
             $header_data['file_original_name_pib'] = $file_original_name_pib;
             $header_data['file_hash_name_pib']     = $file_hash_name_pib;
+        }
+
+        // Catat file Excel packing list terakhir yang diupload user (untuk tracking)
+        if ($pl_file_hash !== '') {
+            $header_data['file_original_name_packing_list'] = $pl_file_original !== '' ? $pl_file_original : $pl_file_hash;
+            $header_data['file_hash_name_packing_list']     = basename($pl_file_hash);
         }
 
         if ($is_new) {
@@ -1728,8 +1751,8 @@ class New_ros extends Admin_Controller
 
         // Simpan info file ke header
         $this->db->update('tr_ros_header', [
-            'file_original_name' => $original_name,
-            'file_hash_name'     => $hash_name,
+            'file_original_name_packing_list' => $original_name,
+            'file_hash_name_packing_list'     => $hash_name,
             'modified_by'        => $this->auth->user_id(),
             'modified_on'        => date('Y-m-d H:i:s')
         ], ['id' => $id_ros]);
@@ -2415,19 +2438,18 @@ class New_ros extends Admin_Controller
 
         $rows = [];
 
-        // 1. BM = total F&C Estimation
-        $total_bm = (float) $header['cost_bm']
-            + (float) $header['cost_bm_kite']
-            + (float) $header['cost_bmt']
-            + (float) $header['cost_cukai']
-            + (float) $header['cost_ppn']
-            + (float) $header['cost_ppnbm']
-            + (float) $header['cost_pph_import'];
-        if ($total_bm > 0) {
+        // 1. BM = total F&C Estimation, with the exact components from the closed ROS.
+        $this->load->helper('ros_bm');
+        $bmComponents = [];
+        foreach (ros_bm_fields() as $field => $definition) {
+            $bmComponents[$field] = ros_bm_to_cents($header[$field] ?? null);
+        }
+        $bmTotalCents = array_sum($bmComponents);
+        if ($bmTotalCents > 0) {
             $rows[] = [
                 'payment_type' => 'bm',
                 'keterangan'   => 'Pembayaran BM',
-                'nominal'      => $total_bm,
+                'nominal'      => ros_bm_decimal($bmTotalCents),
             ];
         }
 
@@ -2468,7 +2490,7 @@ class New_ros extends Admin_Controller
 
         // Insert semua baris payment
         foreach ($rows as $r) {
-            $this->db->insert('tr_ros_payment', [
+            $inserted = $this->db->insert('tr_ros_payment', [
                 'id_ros_header' => $id_ros,
                 'payment_type'  => $r['payment_type'],
                 'keterangan'    => $r['keterangan'],
@@ -2478,6 +2500,21 @@ class New_ros extends Admin_Controller
                 'created_by'    => $user_id,
                 'created_on'    => $now,
             ]);
+            if (!$inserted) throw new RuntimeException('Could not save the ROS payment.');
+            if ($r['payment_type'] === 'bm') {
+                $paymentId = $this->db->insert_id();
+                $components = [];
+                foreach ($bmComponents as $code => $cents) {
+                    $components[] = [
+                        'id_ros_payment' => $paymentId,
+                        'component_code' => $code,
+                        'nominal' => ros_bm_decimal($cents),
+                    ];
+                }
+                if (!$this->db->insert_batch('tr_ros_payment_component', $components)) {
+                    throw new RuntimeException('Could not save the BM payment components.');
+                }
+            }
         }
     }
 

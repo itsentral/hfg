@@ -616,6 +616,9 @@ if ($type == 'expense') {
 												<td class="text-end text-success"><?= number_format((float) $nilai_ros, 2) ?></td>
 											</tr>
 										</table>
+										<?php if ($type === 'ros_bm'): ?>
+										    <?= $this->load->view('new_ros/bm_components', ['components' => $bm_components[$dtl->id] ?? []], true) ?>
+										<?php endif; ?>
 									</td>
 									<td class="text-center">-</td>
 									<td class="text-center">
