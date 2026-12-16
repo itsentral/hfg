@@ -330,37 +330,33 @@ class New_ros_model extends BF_Model
     }
 
     /**
-     * Generate pack code: PCK-YYMM-XXX (global counter)
-     * Mengambil nomor urut tertinggi dari gabungan tr_ros_pack dan warehouse_pack
-     * serta memvalidasi ketiadaan duplikasi di kedua tabel untuk mencegah fatal error saat finalize incoming
-     *
-     * @param array $exclude_codes Daftar kode pack yang sudah di-generate dalam batch yang sama
-     * @return string
+     * Generate a pack code with at least four digits and a counter per YYMM.
      */
     public function generate_pack_code($exclude_codes = [])
     {
-        $prefix = 'PCK-' . date('ym');
-
-        // Ambil nilai MAX dari kedua tabel (tr_ros_pack dan warehouse_pack)
+        $prefix = 'PCK-' . date('ym') . '-';
+        $pattern = $prefix . '%';
         $sql = "
-            SELECT MAX(pack_code) AS max_code FROM (
-                SELECT pack_code FROM tr_ros_pack WHERE pack_code LIKE '{$prefix}%'
+            SELECT MAX(CAST(SUBSTRING_INDEX(pack_code, '-', -1) AS DECIMAL(42,0))) AS max_sequence
+            FROM (
+                SELECT pack_code FROM tr_ros_pack WHERE pack_code LIKE ?
                 UNION ALL
-                SELECT pack_code FROM warehouse_pack WHERE pack_code LIKE '{$prefix}%'
+                SELECT pack_code FROM warehouse_pack WHERE pack_code LIKE ?
             ) AS combined_packs
+            WHERE pack_code REGEXP ?
         ";
-        $row = $this->db->query($sql)->row();
-        $urutan = 0;
-        if ($row && $row->max_code) {
-            $parts = explode('-', (string) $row->max_code);
-            $last_part = end($parts);
-            $urutan = (int) $last_part;
+        $row = $this->db->query($sql, [$pattern, $pattern, '^' . $prefix . '[0-9]+$'])->row();
+        $last = (string) ($row->max_sequence ?? '0');
+        $limit = (string) PHP_INT_MAX;
+        if (strlen($last) > strlen($limit) || (strlen($last) === strlen($limit) && strcmp($last, $limit) >= 0)) {
+            throw new OverflowException('The pack counter exceeds the supported range.');
         }
+        $urutan = (int) $last;
 
         // Safeguard: loop memastikan kode benar-benar belum pernah dipakai di tr_ros_pack, warehouse_pack, maupun exclude_codes
         do {
             $urutan++;
-            $candidate = $prefix . '-' . sprintf("%03d", $urutan);
+            $candidate = $prefix . sprintf('%04d', $urutan);
 
             if (!empty($exclude_codes) && in_array($candidate, $exclude_codes ?? [])) {
                 continue;
