@@ -97,6 +97,8 @@ class Warehouse extends Admin_Controller
     // AJAX — Get all packs for a warehouse (simple JSON, no DataTables format)
     public function get_packs_by_gudang()
     {
+        $this->load->helper('pack_code');
+        $packOrder = pack_code_order_sql();
         $kd_gudang = $this->input->post('kd_gudang') ?? '';
 
         $where_gudang = '';
@@ -128,7 +130,7 @@ class Warehouse extends Admin_Controller
             {$where_gudang}
             GROUP BY wp.id
             HAVING roll_count > 0
-            ORDER BY wp.pack_code ASC
+            ORDER BY {$packOrder}
         ";
 
         $rows = $this->db->query($sql)->result_array();
@@ -138,6 +140,8 @@ class Warehouse extends Admin_Controller
     // AJAX — Get packs for history per day (simple JSON)
     public function get_packs_perday()
     {
+        $this->load->helper('pack_code');
+        $packOrder = pack_code_order_sql();
         $kd_gudang = $this->input->post('kd_gudang') ?? '';
         $date_snap = $this->input->post('date_snap') ?? '';
 
@@ -180,7 +184,7 @@ class Warehouse extends Admin_Controller
               )
               {$where_gudang}
             GROUP BY wp.id
-            ORDER BY wp.pack_code ASC
+            ORDER BY {$packOrder}
         ";
 
         $rows = $this->db->query($sql)->result_array();
@@ -244,6 +248,8 @@ class Warehouse extends Admin_Controller
 
     public function export_excel_history_pack()
     {
+        $this->load->helper('pack_code');
+        $packOrder = pack_code_order_sql();
         write_log('Warehouse', 'Export Excel History Pack', 'Export Excel History Packing List', null, null, 1);
         $date_snap = $this->input->get('date_snap') ?: date('Y-m-d');
         $kd_gudang = $this->input->get('kd_gudang') ?: '';
@@ -276,7 +282,7 @@ class Warehouse extends Admin_Controller
                     AND cpd2.hist_date <= '{$snap_datetime}'
               )
               {$where_gudang}
-            ORDER BY wp.pack_code ASC, ni.trade_name ASC, cpd.no_coil ASC
+            ORDER BY {$packOrder}, ni.trade_name ASC, cpd.no_coil ASC
         ")->result_array();
 
         // ── Build data untuk 3 sheet ──
@@ -995,6 +1001,8 @@ class Warehouse extends Admin_Controller
 
     public function get_detail_coil()
     {
+        $this->load->helper('pack_code');
+        $packOrder = pack_code_order_sql();
         $id_material = $this->input->post('id_material');
         $id_gudang   = $this->input->post('id_gudang');
 
@@ -1006,7 +1014,7 @@ class Warehouse extends Admin_Controller
             WHERE wsc.id_material = ?
             AND wsc.id_gudang     = ?
             AND wsc.status = 1
-            ORDER BY wp.pack_code ASC, wsc.no_coil ASC
+            ORDER BY {$packOrder}, wsc.no_coil ASC
         ", [$id_material, $id_gudang])->result_array();
 
         echo json_encode($rows);

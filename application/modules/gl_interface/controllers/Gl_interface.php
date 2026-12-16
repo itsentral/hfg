@@ -23,6 +23,7 @@ class Gl_interface extends Admin_Controller
     {
         $this->auth->restrict($this->viewPermission);
         $this->template->title('GL Interface');
+        $this->template->set('transaction_types', array_column($this->Gl_interface_model->get_jenis_transaksi_list(), 'jenis_transaksi'));
         $this->template->render('index');
     }
 

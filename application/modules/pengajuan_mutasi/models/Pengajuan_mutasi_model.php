@@ -121,6 +121,8 @@ class Pengajuan_mutasi_model extends BF_Model
      */
     public function get_packs_by_gudang($id_gudang)
     {
+        $this->load->helper('pack_code');
+        $packOrder = pack_code_order_sql();
         // Get all packs in this warehouse, with info apakah sedang di-mutasi
         $packs = $this->db->query("
             SELECT
@@ -145,7 +147,7 @@ class Pengajuan_mutasi_model extends BF_Model
             WHERE wp.id_gudang = ?
               AND wp.status = 1
             GROUP BY wp.id
-            ORDER BY wp.pack_code ASC
+            ORDER BY {$packOrder}
         ", [$id_gudang])->result_array();
 
         return $packs;
