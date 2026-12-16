@@ -241,9 +241,14 @@ class Pembayaran_material extends Admin_Controller
 		$this->db->order_by('no_perkiraan', 'ASC');
 		$get_bank = $this->db->get()->result();
 
+		$this->load->helper('ros_bm');
+		$bmRequests = array_filter($get_payment, static function ($row) { return $row->tipe === 'ros_bm'; });
+		$bmComponents = ros_bm_components_by_payment($this->db, array_column($bmRequests, 'ids'));
+
 		$data = [
 			'id_payment' => implode(',', $id_payment ?? []),
 			'result_payment' => $get_payment,
+			'bm_components' => $bmComponents,
 			'list_supplier' => $get_supplier,
 			'list_bank' => $get_bank,
 			'list_mata_uang' => $get_mata_uang,
@@ -1060,7 +1065,7 @@ class Pembayaran_material extends Admin_Controller
 		return $rows;
 	}
 
-	private function commit_payment(array $requests, $number, $journal)
+	private function commit_payment(array $requests, $number, $journal, array $journalComponents = [])
 	{
 		if (!$journal || !$this->db->trans_status()) throw new RuntimeException('Payment failed.');
 		$changes = [];
@@ -1069,7 +1074,7 @@ class Pembayaran_material extends Admin_Controller
 		}
 		write_log('Pembayaran Material', 'Payment', 'Payment saved ' . $number, [
 			'old' => ['status' => $requests[0]->status], 'new' => ['status' => 'finish'],
-			'detail_changes' => $changes, 'id_gl_interface' => $journal,
+			'detail_changes' => $changes, 'id_gl_interface' => $journal, 'bm_journal_components' => $journalComponents,
 		], null, 1);
 		if (!$this->db->trans_status() || !$this->db->trans_commit()) throw new RuntimeException('Payment commit failed.');
 	}
@@ -1431,21 +1436,24 @@ class Pembayaran_material extends Admin_Controller
 			$kode_bank = '';
 			$no_doc_payment = $this->Pembayaran_material_model->generate_id_payment_paid($kode_bank, $tgl_bayar);
 
-			// Subtotal = SUM nominal tr_ros_payment dari item terpilih (tanpa PPN/PPH)
-			$subtotal        = 0;
-			$ros_payment_ids = [];
-			if (!empty($post['dt'])) {
-				foreach ($post['dt'] as $detail) {
-					$id_rospay = $detail['ids'] ?? '';
-					if (!empty($id_rospay)) {
-						$rp = $this->db->get_where('tr_ros_payment', ['id' => $id_rospay])->row();
-						if ($rp) {
-							$subtotal          += (float) $rp->nominal;
-							$ros_payment_ids[]  = $rp->id;
-						}
-					}
-				}
+			$this->load->helper('ros_bm');
+			$ros_payment_ids = array_column($req_payment_rows, 'ids');
+			$payments = $this->db->where_in('id', $ros_payment_ids)->get('tr_ros_payment')->result();
+			$paymentsById = array_column($payments, null, 'id');
+			if (count($payments) !== count($req_payment_rows)) {
+				throw new DomainException('The selected ROS payment could not be found.');
 			}
+			$subtotalCents = 0;
+			foreach ($payments as $payment) {
+				if ('ros_' . $payment->payment_type !== $tipe_payment) {
+					throw new DomainException('The ROS payment type does not match its request.');
+				}
+				$subtotalCents += ros_bm_to_cents($payment->nominal);
+			}
+			$subtotal = ros_bm_decimal($subtotalCents);
+			$bmTotals = $tipe_payment === 'ros_bm'
+				? ros_bm_journal_totals($payments, ros_bm_components_by_payment($this->db, $ros_payment_ids))
+				: [];
 
 			// Grand Total = subtotal + bank_charge (tanpa PPN/PPH)
 			$grand_total = $subtotal + $bank_charge;
@@ -1490,50 +1498,41 @@ class Pembayaran_material extends Admin_Controller
 				'selisih_kurs_idr'      => 0,
 				'selisih'               => 0,
 				'id_payment'            => $id_payment_val,
-				'gl_hutang_dagang'      => (int) round($subtotal),
+				'gl_hutang_dagang'      => intdiv($subtotalCents + 50, 100),
 				'gl_selisih_kurs'       => 0,
 				'gl_total_payment'      => (int)round($nilai_bank_idr),
-			]);
+			] + $bmTotals);
 
 			// INSERT payment_approve_details per item ros_*
-			if (!empty($post['dt'])) {
-				foreach ($post['dt'] as $detail) {
-					$id_rospay = $detail['ids'] ?? '';
-					$nominal   = 0;
-					$ket_row   = '';
-					if (!empty($id_rospay)) {
-						$rp = $this->db->get_where('tr_ros_payment', ['id' => $id_rospay])->row();
-						if ($rp) {
-							$nominal = (float) $rp->nominal;
-							$ket_row = $rp->keterangan;
-						}
-					}
+			foreach ($req_payment_rows as $request) {
+				$payment = $paymentsById[$request->ids];
+				$nominal = $payment->nominal;
+				$ket_row = $payment->keterangan;
+				$file_upload_row = $this->upload_doc_per_row($request->id);
 
-					$file_upload_row = $this->upload_doc_per_row($detail['id_payment'] ?? '');
-
-					$this->db->insert('payment_approve_details', [
-						'payment_id'         => $no_doc_payment,
-						'no_doc'             => $detail['no_surat'] ?? '',
-						'no_po'              => $detail['no_doc'] ?? '',
-						'deskripsi'          => 'Payment ' . ($detail['no_surat'] ?? $detail['no_doc'] ?? '') . ($ket_row ? ' - ' . $ket_row : ''),
-						'nilai_invoice_kurs' => $nominal,
-						'nilai_invoice_idr'  => $nominal,
-						'total_bayar_kurs'   => $payment_bank,
-						'total_bayar_idr'    => (float) str_replace(',', '', $post['nilai_bank_idr'] ?? '0'),
-						'total'              => $nominal,
-						'nilai_invoice'      => $nominal,
-						'nilai_ppn'          => 0,
-						'nilai_pph'          => 0,
-						'tipe_pph'           => '',
-						'kurs_invoice'       => $kurs,
-						'id_receive_invoice' => null,
-						'currency'           => $mata_uang,
-						'file_original_name' => $file_upload_row['file_original_name'],
-						'file_hash_name'     => $file_upload_row['file_hash_name'],
-						'created_by'         => $this->auth->user_name(),
-						'created_on'         => date('Y-m-d H:i:s'),
-					]);
-				}
+				$this->db->insert('payment_approve_details', [
+					'payment_id'         => $no_doc_payment,
+					'no_doc'             => $request->no_surat ?? '',
+					'no_po'              => $request->no_doc ?? '',
+					'deskripsi'          => 'Payment ' . (($request->no_surat ?? '') ?: ($request->no_doc ?? '')) . ($ket_row ? ' - ' . $ket_row : ''),
+					'nilai_invoice_kurs' => $nominal,
+					'nilai_invoice_idr'  => $nominal,
+					'total_bayar_kurs'   => $payment_bank,
+					'total_bayar_idr'    => (float) str_replace(',', '', $post['nilai_bank_idr'] ?? '0'),
+					'total'              => $nominal,
+					'nilai_invoice'      => $nominal,
+					'nilai_ppn'          => 0,
+					'nilai_pph'          => 0,
+					'tipe_pph'           => '',
+					'kurs_invoice'       => $kurs,
+					'id_receive_invoice' => null,
+					'id_ros_payment'     => $payment->id,
+					'currency'           => $mata_uang,
+					'file_original_name' => $file_upload_row['file_original_name'],
+					'file_hash_name'     => $file_upload_row['file_hash_name'],
+					'created_by'         => $this->auth->user_name(),
+					'created_on'         => date('Y-m-d H:i:s'),
+				]);
 			}
 
 			// Update tr_ros_payment -> lunas
@@ -1599,7 +1598,7 @@ class Pembayaran_material extends Admin_Controller
 			if (!$action_jurnal) throw new DomainException('Invalid ROS payment type.');
 
 			$id_gl = $this->Gl_interface_model->mapped_journal('Pembayaran Material', $action_jurnal, $row_lengkap);
-			$this->commit_payment($req_payment_rows, $no_doc_payment, $id_gl);
+			$this->commit_payment($req_payment_rows, $no_doc_payment, $id_gl, $bmTotals);
 			$this->db->db_debug = $debug;
 
 			ob_end_clean();
@@ -2754,6 +2753,7 @@ class Pembayaran_material extends Admin_Controller
 
 	public function view_payment_new($id)
 	{
+		$this->auth->restrict($this->viewPermission);
 		// $id di sini adalah no_doc langsung (dari link)
 		$get_supplier   = $this->db->get('new_supplier')->result();
 		$get_mata_uang  = $this->db->get_where('mata_uang', ['deleted_by' => 0, 'activation' => 'active'])->result();
@@ -2803,7 +2803,7 @@ class Pembayaran_material extends Admin_Controller
 			->select('a.*')
 			->from('payment_approve a')
 			->where('a.no_doc', $id)
-			->group_by('a.id_payment')
+			->limit(1)
 			->get()
 			->row();
 
@@ -2815,11 +2815,16 @@ class Pembayaran_material extends Admin_Controller
 		}
 
 		$bank_charge = $get_payment_header->bank_charge ?? 0;
+		$this->load->helper('ros_bm');
+		$bmComponents = ($get_payment_header->tipe ?? '') === 'ros_bm'
+			? ros_bm_components_by_payment($this->db, array_column($get_payment_details, 'id_ros_payment'))
+			: [];
 
 		$data = [
 			'id_payment'      => $get_payment_header->id_payment ?? '',
 			'result_header'   => $get_payment_header,
 			'result_payment'  => $get_payment_details,
+			'bm_components'   => $bmComponents,
 			'list_supplier'   => $get_supplier,
 			'list_bank'       => $get_bank,
 			'list_mata_uang'  => $get_mata_uang,

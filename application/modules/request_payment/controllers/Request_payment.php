@@ -310,6 +310,12 @@ class Request_payment extends Admin_Controller
 
 		$get_req_payment = $this->db->get_where('request_payment', ['id' => $id_exp])->row_array();
 
+		$bmComponents = [];
+		if ($type === 'ros_bm' && $data && (string) ($get_req_payment['ids'] ?? '') === (string) $data->id
+			&& ($get_req_payment['tipe'] ?? '') === 'ros_bm') {
+			$this->load->helper('ros_bm');
+			$bmComponents = ros_bm_components_by_payment($this->db, [$data->id]);
+		}
 		$this->template->set([
 			'type'		 => $type,
 			'header'	 => $data,
@@ -317,6 +323,7 @@ class Request_payment extends Admin_Controller
 			'kasbon_pr' => $kasbon_pr,
 			'data_detail_pr_kasbon' => $data_detail_pr_kasbon,
 			'data_req_payment' => $get_req_payment,
+			'bm_components' => $bmComponents,
 		]);
 		$this->template->render('detail_approve');
 	}
@@ -407,6 +414,12 @@ class Request_payment extends Admin_Controller
 
 		$get_req_payment = $this->db->get_where('request_payment', ['id' => $id_exp])->row_array();
 
+		$bmComponents = [];
+		if ($type === 'ros_bm' && $data && (string) ($get_req_payment['ids'] ?? '') === (string) $data->id
+			&& ($get_req_payment['tipe'] ?? '') === 'ros_bm') {
+			$this->load->helper('ros_bm');
+			$bmComponents = ros_bm_components_by_payment($this->db, [$data->id]);
+		}
 		$this->template->set([
 			'type'		 			=> $type,
 			'header'	 			=> $data,
@@ -414,6 +427,7 @@ class Request_payment extends Admin_Controller
 			'kasbon_pr' 			=> $kasbon_pr,
 			'data_detail_pr_kasbon' => $data_detail_pr_kasbon,
 			'data_req_payment' 		=> $get_req_payment,
+			'bm_components' => $bmComponents,
 		]);
 		$this->template->render('detail_approve_checker');
 	}

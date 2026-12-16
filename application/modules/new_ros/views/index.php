@@ -317,7 +317,26 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                                     }
                                     html += '<td>' + (paymentTypeLabel[p.payment_type] || p.payment_type) + '</td>';
                                     html += '<td>' + (p.keterangan || '-') + '</td>';
-                                    html += '<td class="text-end">' + fmtRp(p.nominal) + '</td>';
+                                    html += '<td class="text-end">' + fmtRp(p.nominal);
+                                    if (p.payment_type === 'bm') {
+                                        var components = p.bm_components || [];
+                                        var nonZeroComponents = components.filter(function(component) {
+                                            return Number(component.nominal) !== 0;
+                                        });
+                                        if (nonZeroComponents.length || !components.length) {
+                                            html += '<details class="small text-start mt-1"><summary>Import charge breakdown</summary>';
+                                            $.each(nonZeroComponents, function(_, component) {
+                                                var label = $('<span>').text(component.label).html();
+                                                var amount = fmtRp(component.nominal);
+                                                html += '<div class="d-flex justify-content-between gap-3"><span>' + label + '</span><span>' + amount + '</span></div>';
+                                            });
+                                            if (!components.length) {
+                                                html += '<div class="text-muted">Component details are unavailable for this payment.</div>';
+                                            }
+                                            html += '</details>';
+                                        }
+                                    }
+                                    html += '</td>';
                                     html += '<td class="text-center">' + paymentStatusBadge(p.status) + '</td>';
                                     html += '<td class="text-center">';
 
