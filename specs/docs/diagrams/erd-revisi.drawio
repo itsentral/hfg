@@ -2477,4 +2477,38 @@
 </root>
     </mxGraphModel>
   </diagram>
+  <diagram id="coa-expense-erd" name="Master COA">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="827" pageHeight="1169">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="coa_expense" value="&lt;b&gt;coa_expense&lt;/b&gt;&lt;hr&gt;id SMALLINT PK&lt;br&gt;jenis_pengeluaran VARCHAR(50)&lt;br&gt;keterangan VARCHAR(255)&lt;br&gt;coa VARCHAR(3500)&lt;br&gt;created_by VARCHAR(50)&lt;br&gt;created_on DATETIME&lt;br&gt;modified_by VARCHAR(50)&lt;br&gt;modified_on DATETIME" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="80" y="80" width="310" height="180" as="geometry"/>
+        </mxCell>
+        <mxCell id="coa_expense_source" value="&lt;b&gt;acc_master_coa&lt;/b&gt;&lt;hr&gt;no_perkiraan&lt;br&gt;nama&lt;br&gt;level" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="600" y="110" width="180" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="coa_expense_ref" value="&lt;div&gt;Daftar no_perkiraan&lt;br&gt;dipisah titik koma&lt;/div&gt;" style="dashed=1;html=1;endArrow=open;" edge="1" parent="1" source="coa_expense" target="coa_expense_source">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="ros-bm-components" name="ROS BM dan Pembayaran">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1169" pageHeight="827">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="rp" value="&lt;b&gt;tr_ros_payment&lt;/b&gt;&lt;hr&gt;id BIGINT UNSIGNED PK&lt;br&gt;nominal DECIMAL(18,2)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1"><mxGeometry x="60" y="80" width="250" height="100" as="geometry"/></mxCell>
+        <mxCell id="component" value="&lt;b&gt;tr_ros_payment_component&lt;/b&gt;&lt;hr&gt;id_ros_payment BIGINT UNSIGNED PK FK&lt;br&gt;component_code VARCHAR(32) PK&lt;br&gt;nominal DECIMAL(18,2)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1"><mxGeometry x="370" y="80" width="330" height="130" as="geometry"/></mxCell>
+        <mxCell id="request" value="&lt;b&gt;request_payment&lt;/b&gt;&lt;hr&gt;ids (sumber ROS untuk ros_bm)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1"><mxGeometry x="60" y="240" width="265" height="85" as="geometry"/></mxCell>
+        <mxCell id="paid_detail" value="&lt;b&gt;payment_approve_details&lt;/b&gt;&lt;hr&gt;payment_id&lt;br&gt;id_ros_payment BIGINT UNSIGNED NULL" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1"><mxGeometry x="370" y="240" width="330" height="100" as="geometry"/></mxCell>
+        <mxCell id="paid" value="&lt;b&gt;payment_approve&lt;/b&gt;&lt;hr&gt;no_doc&lt;br&gt;gl_bm DECIMAL(18,2) NULL&lt;br&gt;gl_bm_kite DECIMAL(18,2) NULL&lt;br&gt;gl_bmt DECIMAL(18,2) NULL&lt;br&gt;gl_cukai DECIMAL(18,2) NULL&lt;br&gt;gl_ppn_impor DECIMAL(18,2) NULL&lt;br&gt;gl_ppnbm DECIMAL(18,2) NULL&lt;br&gt;gl_pph_impor DECIMAL(18,2) NULL" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1"><mxGeometry x="760" y="240" width="330" height="245" as="geometry"/></mxCell>
+        <mxCell id="ref0" edge="1" parent="1" source="component" target="rp" style="edgeStyle=orthogonalEdgeStyle;endArrow=open;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ref1" edge="1" parent="1" source="request" target="rp" style="edgeStyle=orthogonalEdgeStyle;endArrow=open;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ref2" edge="1" parent="1" source="paid_detail" target="rp" style="edgeStyle=orthogonalEdgeStyle;endArrow=open;"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ref3" edge="1" parent="1" source="paid_detail" target="paid" style="edgeStyle=orthogonalEdgeStyle;endArrow=open;"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
 </mxfile>

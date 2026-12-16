@@ -252,7 +252,13 @@ if (!empty($results['result_header']->nm_supplier)) {
 							<input type="hidden" name="dt[' . $no . '][jumlah]" value="' . $item->nilai_invoice . '">
 							<input type="hidden" name="dt[' . $no . '][ids]" value="' . ($item->id ?? '') . '">
 							<input type="hidden" class="jumlah_asli_' . $item->id . '" value="' . $item->nilai_invoice . '">
-							' . ($item->no_surat ?? $item->no_doc) . '</td>';
+							' . ($item->no_surat ?? $item->no_doc);
+						if (($results['result_header']->tipe ?? '') === 'ros_bm') {
+							echo $this->load->view('new_ros/bm_components', [
+								'components' => $results['bm_components'][$item->id_ros_payment ?? 0] ?? [],
+							], true);
+						}
+						echo '</td>';
 						echo '<td class="text-right req_payment_col_' . $item->id . '">
 							<input type="hidden" class="jumlah_col_' . $item->id . '">
 							<input type="hidden" class="payment_bank_' . $item->id . '" value="' . $item->nilai_invoice . '">

@@ -140,6 +140,8 @@ $list_po_data = isset($list_po) ? $list_po : [];
         <input type="hidden" name="id_ros" id="id_ros" value="<?= $id_ros ?>">
         <input type="hidden" name="no_po" id="no_po" value="<?= $no_po_val ?>">
         <input type="hidden" name="no_surat" id="no_surat" value="<?= $is_edit ? $header['no_surat'] : '' ?>">
+        <input type="hidden" name="pl_file_original" id="pl_file_original" value="">
+        <input type="hidden" name="pl_file_hash" id="pl_file_hash" value="">
         <?php if ($is_edit) : ?>
             <input type="hidden" name="id_supplier" value="<?= $h['id_supplier'] ?>">
         <?php endif; ?>
@@ -528,6 +530,14 @@ $list_po_data = isset($list_po) ? $list_po : [];
                         <button type="button" class="btn btn-sm btn-primary" id="btn_upload_pl"><i class="fas fa-upload"></i> Upload</button>
                     </div>
                     <small class="text-muted">Format: .xlsx / .xls, max 10MB</small>
+                    <?php if ($is_edit && !empty($header['file_original_name_packing_list'])): ?>
+                        <small class="text-muted mt-1 d-block">
+                            <i class="fas fa-paperclip"></i>
+                            <a href="<?= base_url('uploads/new_ros/' . $header['file_hash_name_packing_list']) ?>" target="_blank">
+                                <?= $header['file_original_name_packing_list'] ?>
+                            </a>
+                        </small>
+                    <?php endif; ?>
                 </div>
                 <div class="col-md-3">
                     <span class="badge bg-info" id="coil_count_badge" style="font-size:13px; display:none;">
@@ -1555,6 +1565,9 @@ $list_po_data = isset($list_po) ? $list_po : [];
 
         function showUploadReview(res) {
             parsedCoils = res.coils;
+            // Simpan referensi file Excel agar ikut tersimpan ke tr_ros_header saat Save
+            $('#pl_file_original').val(res.file_original || '');
+            $('#pl_file_hash').val(res.file_hash || '');
             var totalExcelNW = 0;
             var matchCount = 0;
             var countedCoils = 0;

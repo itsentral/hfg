@@ -180,6 +180,11 @@ class Gl_interface_model extends CI_Model
             return false;
         }
 
+        if (($data_source['journal_action'] ?? '') === 'save_payment_ros_bm') {
+            $this->load->helper('ros_bm');
+            ros_bm_validate_journal($data_detail, $data_source);
+        }
+
         $tgl_now    = $data_source['tanggal'] ?? $data_source['tgl_bayar'] ?? date('Y-m-d');
         $created_on = date('Y-m-d H:i:s');
         $user_id    = (isset($this->auth)) ? $this->auth->user_id() : 1;

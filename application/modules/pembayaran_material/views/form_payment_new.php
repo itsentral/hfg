@@ -426,7 +426,13 @@ foreach ($results['result_payment'] as $item) {
 							<input type="hidden" class="jumlah_asli_' . $item->id . '" value="' . $item->jumlah . '">
 							<input type="hidden" class="kurs_ri_' . $item->id . '" value="' . ($kurs_receive_invoice_per_item[$item->id] ?? 0) . '">
 							
-							' . ($item->no_surat ?? $item->no_doc) . '</td>';
+							' . ($item->no_surat ?? $item->no_doc);
+						if ($item->tipe === 'ros_bm') {
+							echo $this->load->view('new_ros/bm_components', [
+								'components' => $results['bm_components'][$item->ids ?? 0] ?? [],
+							], true);
+						}
+						echo '</td>';
 							echo '<td class="text-right req_payment_col_' . $item->id . '">
 						<input type="hidden" class="jumlah_col_' . $item->id . '">
 						<input type="hidden" class="payment_bank_' . $item->id . '" value="' . $item->jumlah . '">

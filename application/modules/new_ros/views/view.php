@@ -105,6 +105,16 @@ $total_fc = $h['cost_bm'] + $h['cost_bm_kite'] + $h['cost_bmt'] + $h['cost_cukai
                     -
                 <?php endif; ?>
             </div>
+            <div class="col-md-3">
+                <strong>Excel Packing List:</strong><br>
+                <?php if (!empty($h['file_hash_name_packing_list'])) : ?>
+                    <a href="<?= base_url('uploads/new_ros/' . $h['file_hash_name_packing_list']) ?>" target="_blank">
+                        <i class="fas fa-file-excel"></i> <?= $h['file_original_name_packing_list'] ?: $h['file_hash_name_packing_list'] ?>
+                    </a>
+                <?php else : ?>
+                    -
+                <?php endif; ?>
+            </div>
         </div>
 
         <div class="row mb-3">
