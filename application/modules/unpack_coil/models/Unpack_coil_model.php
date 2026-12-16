@@ -50,6 +50,8 @@ class Unpack_coil_model extends BF_Model
 
     public function get_confirmed_packs($search = '')
     {
+        $this->load->helper('pack_code');
+        $packOrder = pack_code_order_sql();
         $params = array();
         $like = '';
         if (!empty($search)) {
@@ -80,7 +82,7 @@ class Unpack_coil_model extends BF_Model
               )
               {$like}
             GROUP BY wp.pack_code, wp.id
-            ORDER BY wp.pack_code ASC
+            ORDER BY {$packOrder}
         ";
 
         return $this->db->query($sql, $params)->result_array();

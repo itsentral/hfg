@@ -1,8 +1,3 @@
-<?php
-$ENABLE_VIEW   = has_permission('Gl_interface.View');
-$ENABLE_MANAGE = has_permission('Gl_interface.Manage');
-?>
-
 <style>
     .badge-status {
         font-size: 12px;
@@ -24,42 +19,47 @@ $ENABLE_MANAGE = has_permission('Gl_interface.Manage');
         background: #dc3545;
         color: #fff;
     }
-
-    .filter-row {
-        margin-bottom: 15px;
-    }
 </style>
 
 <div class="card">
     <div class="card-body">
-        <!-- FILTER ROW -->
-        <div class="row form-group filter-row">
-            <div class="col-md-4 col-sm-12" style="margin-bottom: 5px;">
-                <input type="text" id="filterSearch" class="form-control input-sm" placeholder="Search number / description...">
+        <form id="glInterfaceFilters" class="border rounded p-3 mb-3">
+            <div class="row g-3 align-items-end">
+                <div class="col-12 col-md-6 col-xl-4">
+                    <label for="filterSearch" class="form-label">Search</label>
+                    <input type="search" id="filterSearch" class="form-control" placeholder="Journal No., reference, or description">
+                </div>
+                <div class="col-12 col-md-6 col-xl-4">
+                    <label for="filterJenis" class="form-label">Transaction Type</label>
+                    <select id="filterJenis" class="form-select">
+                        <option value="">All transaction types</option>
+                        <?php foreach ($transaction_types as $type): ?>
+                            <?php if ($type === null || trim($type) === '') continue; ?>
+                            <option value="<?= html_escape($type) ?>"><?= html_escape(ucfirst($type)) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-8 col-md-6 col-xl-2">
+                    <label for="filterStatus" class="form-label">Status</label>
+                    <select id="filterStatus" class="form-select">
+                        <option value="">All statuses</option>
+                        <option value="pending">Pending</option>
+                        <option value="posted">Posted</option>
+                        <option value="error">Error</option>
+                    </select>
+                </div>
+                <div class="col-4 col-md-6 col-xl-2 d-grid">
+                    <button type="button" class="btn btn-outline-secondary" id="btnResetFilter">Reset</button>
+                </div>
             </div>
-            <div class="col-md-3 col-sm-12" style="margin-bottom: 5px;">
-                <select id="filterJenis" class="form-control input-sm">
-                    <option value="">-- All Transaction Types --</option>
-                </select>
-            </div>
-            <div class="col-md-3 col-sm-12" style="margin-bottom: 5px;">
-                <select id="filterStatus" class="form-control input-sm">
-                    <option value="">-- All Status --</option>
-                    <option value="pending">Pending</option>
-                    <option value="posted">Posted</option>
-                    <option value="error">Error</option>
-                </select>
-            </div>
-            <div class="col-md-2 col-sm-12">
-                <button class="btn btn-sm btn-default btn-block" id="btnResetFilter"><i class="fa fa-refresh"></i> Reset</button>
-            </div>
-        </div>
+        </form>
 
         <div class="table-responsive">
             <table id="tblGlInterface" class="table table-bordered table-striped" width="100%">
                 <thead>
                     <tr class="bg-blue">
                         <th class="text-center">Number</th>
+                        <th class="text-center">No. Referensi</th>
                         <th class="text-center">Date</th>
                         <th class="text-center">Type</th>
                         <th class="text-center">Transaction Type</th>
@@ -90,14 +90,9 @@ $ENABLE_MANAGE = has_permission('Gl_interface.Manage');
             });
         }
 
-        // Load jenis_transaksi options
-        $.get('<?= base_url("gl_interface/get_jenis_list") ?>', function(res) {
-            if (res && res.length) {
-                $.each(res, function(i, v) {
-                    $('#filterJenis').append('<option value="' + v + '">' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>');
-                });
-            }
-        }, 'json');
+        function renderText(value) {
+            return value == null || value === '' ? '–' : $('<span>').text(value).html();
+        }
 
         // DataTable
         var table = $('#tblGlInterface').DataTable({
@@ -130,9 +125,11 @@ $ENABLE_MANAGE = has_permission('Gl_interface.Manage');
             columns: [{
                     data: 'nomor',
                     className: 'text-center',
-                    render: function(d) {
-                        return d ? d : '<span class="text-muted">-</span>';
-                    }
+                    render: renderText
+                },
+                {
+                    data: 'no_reff',
+                    render: renderText
                 },
                 {
                     data: 'tgl',
@@ -146,15 +143,12 @@ $ENABLE_MANAGE = has_permission('Gl_interface.Manage');
                     data: 'jenis_transaksi',
                     className: 'text-center',
                     render: function(d) {
-                        return d ? d.charAt(0).toUpperCase() + d.slice(1) : '-';
+                        return renderText(d ? d.charAt(0).toUpperCase() + d.slice(1) : '');
                     }
                 },
                 {
                     data: 'keterangan',
-                    render: function(d) {
-                        if (!d) return '-';
-                        return d;
-                    }
+                    render: renderText
                 },
                 {
                     data: 'total_debet',
@@ -175,7 +169,7 @@ $ENABLE_MANAGE = has_permission('Gl_interface.Manage');
                     className: 'text-center',
                     render: function(d) {
                         var cls = d === 'posted' ? 'badge-posted' : (d === 'error' ? 'badge-error' : 'badge-pending');
-                        return '<span class="badge badge-status ' + cls + '">' + d.toUpperCase() + '</span>';
+                        return '<span class="badge badge-status ' + cls + '">' + renderText(d ? d.toUpperCase() : '') + '</span>';
                     }
                 },
                 {
@@ -190,20 +184,24 @@ $ENABLE_MANAGE = has_permission('Gl_interface.Manage');
 
         // Filters
         var debounce;
-        $('#filterSearch').on('keyup', function() {
+        function applyFilters() {
             clearTimeout(debounce);
-            debounce = setTimeout(function() {
-                table.draw();
-            }, 400);
-        });
-        $('#filterJenis, #filterStatus').on('change', function() {
             table.draw();
+        }
+        $('#filterSearch').on('input', function() {
+            clearTimeout(debounce);
+            debounce = setTimeout(applyFilters, 400);
+        });
+        $('#filterJenis, #filterStatus').on('change', applyFilters);
+        $('#glInterfaceFilters').on('submit', function(event) {
+            event.preventDefault();
+            applyFilters();
         });
         $('#btnResetFilter').on('click', function() {
             $('#filterSearch').val('');
             $('#filterJenis').val('');
             $('#filterStatus').val('');
-            table.draw();
+            applyFilters();
         });
     });
 </script>

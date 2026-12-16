@@ -25,12 +25,19 @@ class Gl_interface_model extends CI_Model
         if (!empty($status)) {
             $this->db->where('status', $status);
         }
-        if (!empty($search)) {
+        $search = is_string($search) ? trim($search) : '';
+        if ($search !== '') {
+            $referencePattern = $this->db->escape('%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%');
             $this->db->group_start();
             $this->db->like('nomor', $search);
             $this->db->or_like('keterangan', $search);
             $this->db->or_like('jenis_transaksi', $search);
             $this->db->or_like('memo', $search);
+            $this->db->or_where("EXISTS (
+                SELECT 1 FROM gl_interface_detail AS detail
+                WHERE detail.id_gl_interface = gl_interface.id
+                  AND detail.no_reff LIKE $referencePattern ESCAPE '!'
+            )", null, false);
             $this->db->group_end();
         }
 
@@ -40,7 +47,21 @@ class Gl_interface_model extends CI_Model
         $this->db->limit($length, $start);
         $rows = $this->db->get()->result_array();
 
-        // Hitung total debet/kredit per row
+        $references = [];
+        if ($rows) {
+            $detailReferences = $this->db->select('id_gl_interface, no_reff')->distinct()
+                ->where_in('id_gl_interface', array_column($rows, 'id'))
+                ->where('no_reff !=', '')
+                ->order_by('no_reff')
+                ->get('gl_interface_detail')->result_array();
+            foreach ($detailReferences as $detail) {
+                $reference = trim($detail['no_reff']);
+                if ($reference !== '') {
+                    $references[$detail['id_gl_interface']][$reference] = $reference;
+                }
+            }
+        }
+
         foreach ($rows as &$row) {
             $totals = $this->db->select('SUM(debet) as total_debet, SUM(kredit) as total_kredit')
                 ->where('id_gl_interface', $row['id'])
@@ -49,6 +70,12 @@ class Gl_interface_model extends CI_Model
             $row['total_debet']  = $totals ? (float) $totals->total_debet : 0;
             $row['total_kredit'] = $totals ? (float) $totals->total_kredit : 0;
             $row['memo_decoded'] = !empty($row['memo']) ? json_decode((string) $row['memo'], true) : [];
+            if (isset($references[$row['id']])) {
+                $row['no_reff'] = implode(', ', $references[$row['id']]);
+            } else {
+                $reference = $row['memo_decoded']['no_reff'] ?? '';
+                $row['no_reff'] = is_scalar($reference) ? trim((string) $reference) : '';
+            }
         }
         unset($row);
 

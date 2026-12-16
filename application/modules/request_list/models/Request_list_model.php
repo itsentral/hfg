@@ -760,6 +760,8 @@ class Request_list_model extends BF_Model
      */
     public function get_available_packs_by_material($id_material, $spk_no)
     {
+        $this->load->helper('pack_code');
+        $packOrder = pack_code_order_sql();
         $sql = "
             SELECT
                 wp.id AS id_pack,
@@ -799,7 +801,7 @@ class Request_list_model extends BF_Model
                 AND (wsc.is_baby_coil = 1 OR (wsc.is_baby_coil = 0 AND wsc.qty_roll <= 1))
             WHERE wp.status = 1
             GROUP BY wp.id
-            ORDER BY wp.pack_code ASC
+            ORDER BY {$packOrder}
         ";
 
         return $this->db->query($sql, [$id_material])->result_array();

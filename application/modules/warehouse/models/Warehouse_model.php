@@ -565,6 +565,7 @@ class Warehouse_model extends BF_Model
 
     public function get_json_warehouse_pack_perday($kd_gudang = '')
     {
+        $this->load->helper('pack_code');
         $requestData = $_REQUEST;
         $search      = $requestData['search']['value'] ?? '';
         $start       = (int) ($requestData['start']  ?? 0);
@@ -625,6 +626,8 @@ class Warehouse_model extends BF_Model
         $order_dir = $requestData['order'][0]['dir']    ?? 'asc';
         $col_map   = [1 => 'wp.pack_code', 3 => 'roll_count', 4 => 'total_nw'];
         $order_by  = $col_map[$order_col] ?? 'wp.pack_code';
+        $order_dir = strcasecmp((string) $order_dir, 'DESC') === 0 ? 'DESC' : 'ASC';
+        $order_sql = $order_by === 'wp.pack_code' ? pack_code_order_sql($order_dir) : "$order_by $order_dir";
 
         $sql = "
             SELECT
@@ -639,7 +642,7 @@ class Warehouse_model extends BF_Model
                 AVG(cpd.gross_weight) AS gw_per_roll
             {$base_sql}
             GROUP BY wp.id
-            ORDER BY {$order_by} {$order_dir}
+            ORDER BY {$order_sql}
             LIMIT {$start}, {$length}
         ";
 
@@ -1126,6 +1129,7 @@ class Warehouse_model extends BF_Model
 
     public function get_json_warehouse_pack($kd_gudang = '')
     {
+        $this->load->helper('pack_code');
         $requestData = $_REQUEST;
         $search      = $requestData['search']['value'] ?? '';
         $start       = (int) ($requestData['start']  ?? 0);
@@ -1143,6 +1147,8 @@ class Warehouse_model extends BF_Model
             7 => 'gw_per_roll',
         ];
         $order_by = $col_map[$order_col] ?? 'wp.pack_code';
+        $order_dir = strcasecmp((string) $order_dir, 'DESC') === 0 ? 'DESC' : 'ASC';
+        $order_sql = $order_by === 'wp.pack_code' ? pack_code_order_sql($order_dir) : "$order_by $order_dir";
 
         $where_gudang = '';
         $coil_gudang_cond = '';
@@ -1200,7 +1206,7 @@ class Warehouse_model extends BF_Model
             {$where_search}
             GROUP BY wp.id
             HAVING roll_count > 0
-            ORDER BY {$order_by} {$order_dir}
+            ORDER BY {$order_sql}
             LIMIT {$start}, {$length}
         ";
 
