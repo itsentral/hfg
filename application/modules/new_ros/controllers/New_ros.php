@@ -678,7 +678,27 @@ class New_ros extends Admin_Controller
         $post = $this->input->post();
         $is_new = ($post['id_ros'] ?? null) === 'New';
         $this->auth->restrict($is_new ? $this->addPermission : $this->managePermission);
-        $this->db->trans_begin();
+        $this->run_pack_save(function () use ($post, $is_new) {
+            $this->save_ros($post, $is_new);
+        });
+    }
+
+    private function run_pack_save(callable $save)
+    {
+        try {
+            $this->New_ros_model->with_pack_counter_lock($save);
+        } catch (Throwable $e) {
+            log_message('error', 'New ROS pack save: ' . $e->getMessage());
+            $message = $e instanceof DomainException ? $e->getMessage() : 'Could not save ROS and pack data. Please try again.';
+            echo json_encode(['status' => 0, 'msg' => $message]);
+        }
+    }
+
+    private function save_ros(array $post, $is_new)
+    {
+        if (!$this->db->trans_begin()) {
+            throw new RuntimeException('Could not start the ROS save transaction.');
+        }
         try {
             $audit = [];
             $post = $this->validate_ros_save($post, $is_new, $audit);
@@ -1069,13 +1089,16 @@ class New_ros extends Admin_Controller
             foreach ($all_pack_coils as $pack_no => $pack_coil_list) {
                 $pack_code = $this->New_ros_model->generate_pack_code($generated_packs);
                 $generated_packs[] = $pack_code;
-                $this->db->insert('tr_ros_pack', [
+                $saved = $this->db->insert('tr_ros_pack', [
                     'id_ros'     => $id_ros,
                     'pack_no'    => $pack_no,
                     'pack_code'  => $pack_code,
                     'created_by' => $this->auth->user_id(),
                     'created_on' => date('Y-m-d H:i:s')
                 ]);
+                if (!$saved) {
+                    throw new RuntimeException('Could not insert ROS pack.');
+                }
                 $id_ros_pack = $this->db->insert_id();
 
                 // Update id_ros_pack di coils
@@ -1105,7 +1128,9 @@ class New_ros extends Admin_Controller
             if (!$is_new) {
                 $audit['new'] = $this->New_ros_model->get_header($id_ros);
             }
-            $this->db->trans_commit();
+            if (!$this->db->trans_commit()) {
+                throw new RuntimeException('Could not commit the ROS save transaction.');
+            }
             write_log('New ROS', 'Save ROS', 'ROS data saved successfully: ' . $id_ros, $is_new ? $post : $audit, null, 1);
             echo json_encode(['status' => 1, 'msg' => 'ROS data saved successfully.', 'id' => $id_ros]);
         }
@@ -1786,8 +1811,23 @@ class New_ros extends Admin_Controller
     // ─── AJAX: Konfirmasi upload → pindah dari temp ke tabel asli ────
     public function confirm_upload()
     {
+        $this->run_pack_save(function () {
+            $this->save_confirmed_upload();
+        });
+    }
+
+    private function save_confirmed_upload()
+    {
         $id_ros     = $this->input->post('id_ros');
         $session_id = session_id();
+
+        if (!$this->db->trans_begin()) {
+            throw new RuntimeException('Could not start the packing list transaction.');
+        }
+        $header = $this->db->query('SELECT status FROM tr_ros_header WHERE id = ? FOR UPDATE', [$id_ros]);
+        if (!$header || (string) ($header->row()->status ?? '') !== '0') {
+            throw new DomainException('Only a draft ROS can be updated. Reopen the packing list.');
+        }
 
         $temp_data = $this->db->get_where('tr_ros_upload_temp', [
             'id_ros'     => $id_ros,
@@ -1818,8 +1858,6 @@ class New_ros extends Admin_Controller
             $inventory_per_mat[$id_mat] = $mat ? (float) $mat->total_nilai_inventory : 0;
         }
 
-        $this->db->trans_begin();
-
         // ── Generate Pack records ──
         // Kumpulkan semua pack_no unik dari temp_data
         $pack_nos = [];
@@ -1835,13 +1873,16 @@ class New_ros extends Admin_Controller
         foreach (array_keys($pack_nos ?? []) as $pack_no) {
             $pack_code = $this->New_ros_model->generate_pack_code($generated_packs);
             $generated_packs[] = $pack_code;
-            $this->db->insert('tr_ros_pack', [
+            $saved = $this->db->insert('tr_ros_pack', [
                 'id_ros'     => $id_ros,
                 'pack_no'    => $pack_no,
                 'pack_code'  => $pack_code,
                 'created_by' => $this->auth->user_id(),
                 'created_on' => date('Y-m-d H:i:s')
             ]);
+            if (!$saved) {
+                throw new RuntimeException('Could not insert ROS pack.');
+            }
             $pack_map[$pack_no] = $this->db->insert_id();
         }
 
@@ -1960,7 +2001,9 @@ class New_ros extends Admin_Controller
             write_log('New ROS', 'Confirm Upload Packing List', 'Failed to save coil data for ROS: ' . $id_ros, array('id_ros' => $id_ros), null, 0);
             echo json_encode(['status' => 0, 'msg' => 'Failed to save coil data.']);
         } else {
-            $this->db->trans_commit();
+            if (!$this->db->trans_commit()) {
+                throw new RuntimeException('Could not commit the packing list transaction.');
+            }
             write_log('New ROS', 'Confirm Upload Packing List', "Successfully saved {$inserted} coils for ROS: " . $id_ros, array('id_ros' => $id_ros, 'inserted' => $inserted), null, 1);
             echo json_encode(['status' => 1, 'msg' => "Successfully saved {$inserted} coils.", 'total' => $inserted]);
         }
