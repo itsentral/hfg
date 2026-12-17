@@ -248,6 +248,22 @@ class Product_master extends Admin_Controller
       if (trim((string) $nama) === '') {
         $errors[] = 'Product master name is required.';
       }
+      // Product Code (kolom `code`) tidak boleh sama dengan produk lain yang masih aktif (belum dihapus).
+      $code = trim((string) $code);
+      if ($code === '') {
+        $errors[] = 'Product Code is required.';
+      } else {
+        $this->db->where('category', 'product')
+          ->where('deleted_date IS NULL', null, false)
+          ->where('code', $code);
+        if (!empty($id)) {
+          $this->db->where('id !=', $id);
+        }
+        $dupe = $this->db->get('product_lvl_4')->row();
+        if (!empty($dupe)) {
+          $errors[] = 'Product Code ' . $code . ' is already used by another product (' . $dupe->code_lv4 . ').';
+        }
+      }
       foreach (['Length' => $panjang, 'Thickness' => $tebal, 'Width' => $wide] as $nama_field => $nilai_field) {
         if ($nilai_field !== '' && $nilai_field !== null && (!is_numeric($nilai_field) || $nilai_field < 0)) {
           $errors[] = $nama_field . ' must be a number greater than or equal to 0.';

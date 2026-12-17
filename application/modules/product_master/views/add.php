@@ -131,7 +131,7 @@ $status2         = (!empty($listData[0]->status) && $listData[0]->status == '0')
 
 <div class="row mb-3">
 	<div class="col-md-2">
-		<label class="col-form-label">Product Code</label>
+		<label class="col-form-label">Product Code <span class="text-danger">*</span></label>
 	</div>
 	<div class="col-md-4">
 		<input type="text" class="form-control" id="code" name="code"
