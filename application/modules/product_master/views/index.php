@@ -60,7 +60,7 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
                         <th>Product Category</th>
                         <th>Product Sub Category</th>
                         <th>Product Master</th>
-                        <th>Code Master</th>
+                        <th>Product Code</th>
                         <th>Status</th>
                         <th width="7%">Action</th>
                     </tr>
@@ -242,6 +242,15 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
                 swal({
                     title: "Error Message!",
                     text: 'Product Sub Category not selected...',
+                    type: "warning"
+                });
+                return false;
+            }
+
+            if ($.trim($('#code').val()) == '') {
+                swal({
+                    title: "Error Message!",
+                    text: 'Product Code is required...',
                     type: "warning"
                 });
                 return false;
