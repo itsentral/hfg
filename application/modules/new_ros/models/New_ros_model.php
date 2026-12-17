@@ -8,6 +8,7 @@ class New_ros_model extends BF_Model
     protected $modified_field = 'modified_on';
     protected $date_format   = 'datetime';
     protected $log_user      = true;
+    private $pack_counter_locked = false;
 
     public function __construct()
     {
@@ -330,10 +331,60 @@ class New_ros_model extends BF_Model
     }
 
     /**
+     * Serialize all ROS pack creators before they start their transaction.
+     * Keep the same database-session lock through commit or rollback.
+     */
+    public function with_pack_counter_lock(callable $save)
+    {
+        $db = $this->db;
+        if ($this->pack_counter_locked || $db->trans_active()) {
+            throw new RuntimeException('The pack counter must be locked before starting a transaction.');
+        }
+
+        $lockName = 'hfg_ros_pack_counter_' . hash('sha1', $db->database);
+        $debug = $db->db_debug;
+        $db->db_debug = false;
+        try {
+            $result = $db->query('SELECT GET_LOCK(?, 30) AS acquired', [$lockName]);
+            if (!$result || (int) ($result->row()->acquired ?? 0) !== 1) {
+                throw new DomainException('Another ROS save is in progress. Please try again.');
+            }
+            $this->pack_counter_locked = true;
+
+            return $save();
+        } finally {
+            try {
+                if ($this->pack_counter_locked) {
+                    // Early returns and exceptions must not release the lock
+                    // while uncommitted pack rows are still in this session.
+                    if ($db->trans_active() && !$db->trans_rollback()) {
+                        $db->close();
+                    } else {
+                        $released = $db->query('SELECT RELEASE_LOCK(?) AS released', [$lockName]);
+                        if (!$released || (int) ($released->row()->released ?? 0) !== 1) {
+                            $db->close();
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                // Closing the session also rolls back and releases advisory locks.
+                $db->close();
+                log_message('error', 'ROS pack lock cleanup: ' . $e->getMessage());
+            } finally {
+                $this->pack_counter_locked = false;
+                $db->db_debug = $debug;
+            }
+        }
+    }
+
+    /**
      * Generate a pack code with at least four digits and a counter per YYMM.
      */
     public function generate_pack_code($exclude_codes = [])
     {
+        if (!$this->pack_counter_locked || !$this->db->trans_active()) {
+            throw new RuntimeException('The pack counter requires an active locked ROS save.');
+        }
         $prefix = 'PCK-' . date('ym') . '-';
         $pattern = $prefix . '%';
         $sql = "
@@ -345,7 +396,11 @@ class New_ros_model extends BF_Model
             ) AS combined_packs
             WHERE pack_code REGEXP ?
         ";
-        $row = $this->db->query($sql, [$pattern, $pattern, '^' . $prefix . '[0-9]+$'])->row();
+        $result = $this->db->query($sql, [$pattern, $pattern, '^' . $prefix . '[0-9]+$']);
+        if (!$result) {
+            throw new RuntimeException('Could not read the pack counter.');
+        }
+        $row = $result->row();
         $last = (string) ($row->max_sequence ?? '0');
         $limit = (string) PHP_INT_MAX;
         if (strlen($last) > strlen($limit) || (strlen($last) === strlen($limit) && strcmp($last, $limit) >= 0)) {
@@ -355,6 +410,9 @@ class New_ros_model extends BF_Model
 
         // Safeguard: loop memastikan kode benar-benar belum pernah dipakai di tr_ros_pack, warehouse_pack, maupun exclude_codes
         do {
+            if ($urutan >= PHP_INT_MAX) {
+                throw new OverflowException('The pack counter exceeds the supported range.');
+            }
             $urutan++;
             $candidate = $prefix . sprintf('%04d', $urutan);
 

@@ -876,7 +876,10 @@ class Finalize_incoming extends Admin_Controller
         $now     = date('Y-m-d H:i:s');
         $today   = date('Y-m-d');
         $user_id = $this->auth->user_id();
-        $id_pack_val = isset($extra['id_pack']) ? (int) $extra['id_pack'] : null;
+        // Referensi pack TIDAK disimpan di warehouse_stock (saldo agregat per material+gudang).
+        // Pack dicatat pada warehouse_stock_coil, warehouse_coil_per_day, dan warehouse_stock_transaction_detail.
+        $id_pack_val   = isset($extra['id_pack']) ? (int) $extra['id_pack'] : null;
+        $pack_code_val = isset($extra['pack_code']) && $extra['pack_code'] !== '' ? (string) $extra['pack_code'] : null;
 
         if (in_array((int) $id_gudang, [1, 2])) {
             if (empty($get_stock)) {
@@ -892,7 +895,6 @@ class Finalize_incoming extends Admin_Controller
                     'kd_gudang'       => $kd_gudang,
                     'id_unit'         => $id_unit,
                     'id_unit_packing' => $id_unit_packing,
-                    'id_pack'         => $id_pack_val,
                     'begining'        => 0,
                     'incoming'        => $qty_in,
                     'outgoing'        => 0,
@@ -909,7 +911,6 @@ class Finalize_incoming extends Admin_Controller
                 $this->db->update('warehouse_stock', [
                     'code_incoming'   => $kode_trans,
                     'trade_name'      => $trade_name,
-                    'id_pack'         => $id_pack_val,
                     'incoming'        => $incoming_lama + $qty_in,
                     'qty_stock'       => $qty_akhir,
                     'qty_free'        => $qty_free_awal + $qty_in,
@@ -963,6 +964,8 @@ class Finalize_incoming extends Admin_Controller
             'nm_material'   => $nm_material,
             'kd_gudang'     => $kd_gudang,
             'kode_internal' => $kode_internal,
+            'id_pack'       => $id_pack_val,
+            'pack_code'     => $pack_code_val,
             'gross_weight'  => $berat_kotor,
             'net_weight'    => $berat_bersih,
             'length'        => $panjang,
@@ -1004,7 +1007,7 @@ class Finalize_incoming extends Admin_Controller
         } elseif (empty($existing_coil)) {
             $this->db->insert('warehouse_stock_coil', [
                 'id_material'    => $id_material,
-                'id_pack'        => isset($extra['id_pack']) ? (int) $extra['id_pack'] : null,
+                'id_pack'        => $id_pack_val,
                 'no_coil'        => $no_coil,
                 'kode_internal'  => $kode_internal,
                 'nm_material'    => $nm_material,
@@ -1183,6 +1186,51 @@ class Finalize_incoming extends Admin_Controller
         return $pack_values;
     }
 
+    private function _allocate_import_gl_by_warehouse(array $coils, $inTransitValue)
+    {
+        $materials = [];
+        foreach ($coils as $coil) {
+            $weight = (float) $coil['berat_bersih'];
+            if ($weight <= 0 || ((int) $coil['is_baby_coil'] === 0 && (int) $coil['qty_roll'] > 1)) {
+                continue;
+            }
+
+            $warehouse = strtoupper(trim((string) $coil['kd_gudang_ke']));
+            if (empty($coil['id_ros_pack']) || empty($coil['pack_code']) || !in_array($warehouse, ['PRO', 'SLI'], true)) {
+                throw new DomainException('Check the physical coil pack and destination warehouse before finalizing.');
+            }
+
+            $id = $coil['id_ros_material'];
+            if (!isset($materials[$id])) {
+                $materials[$id] = [
+                    'value' => (int) round((float) $coil['total_nilai_inventory']),
+                    'PRO' => 0.0,
+                    'SLI' => 0.0,
+                ];
+            }
+            $materials[$id][$warehouse] += $weight;
+        }
+
+        // Close ROS rounds inventory per material. Allocate that same whole-rupiah
+        // amount by destination weight and give the remainder to the other warehouse.
+        $values = ['PRO' => 0, 'SLI' => 0];
+        foreach ($materials as $material) {
+            if ($material['value'] < 0) {
+                throw new DomainException('The ROS contains a negative inventory value.');
+            }
+            $weight = $material['PRO'] + $material['SLI'];
+            $proValue = (int) round($material['value'] * ($material['PRO'] / $weight));
+            $values['PRO'] += $proValue;
+            $values['SLI'] += $material['value'] - $proValue;
+        }
+
+        // Keep the recorded In Transit balance as the control total.
+        if (array_sum($values) !== (int) round((float) $inTransitValue)) {
+            throw new DomainException('The rounded ROS material inventory total differs from the recorded In Transit value. Check the ROS before finalizing.');
+        }
+
+        return $values;
+    }
 
     /* ============================================================================
  * B. MODUL INCOMING — GANTI FUNGSI finalize() SECARA UTUH
@@ -1364,6 +1412,10 @@ class Finalize_incoming extends Admin_Controller
             if (!$locked || $locked != $ros_header) {
                 throw new DomainException('The ROS has changed. Reload Finalize Incoming.');
             }
+            $importGlValues = $is_lokal ? null : $this->_allocate_import_gl_by_warehouse(
+                $coils,
+                $ros_header->gl_persediaan_intransit ?? 0
+            );
             $changes = [];
             foreach ($coils as &$coil) {
                 $qc = $qc_map[(string) ($coil['no_coil'] ?? '')] ?? null;
@@ -1474,6 +1526,7 @@ class Finalize_incoming extends Admin_Controller
                 $no_ros,
                 [
                     'id_pack'        => isset($pack_codes_inserted[(string) ($c['pack_code'] ?? '')]) ? $pack_codes_inserted[(string) ($c['pack_code'] ?? '')] : null,
+                    'pack_code'      => $c['pack_code'] ?? null,
                     'qty_roll'       => (int) $c['qty_roll'],
                     'is_baby_coil'   => (int) $c['is_baby_coil'],
                     'parent_coil_id' => $c['parent_coil_id'],
@@ -1561,6 +1614,9 @@ class Finalize_incoming extends Admin_Controller
             }
 
             $summary_map[$key]['jumlah_coil']++;
+            // Kumpulkan pack unik; summary hanya diberi pack bila seluruh coil berasal dari 1 pack.
+            $pc_key = (string) ($d['pack_code'] ?? '');
+            $summary_map[$key]['_packs'][$pc_key] = $pack_codes_inserted[$pc_key] ?? null;
             $summary_map[$key]['qty_transaksi'] += (float)$d['berat_bersih'];
             $summary_map[$key]['total_harga']   += (float)$d['price_per_coil'];
 
@@ -1574,6 +1630,8 @@ class Finalize_incoming extends Admin_Controller
                 'no_coil'        => $d['no_coil'],
                 'parent_no_coil' => $d['parent_no_coil'] ?? null,
                 'kode_internal'  => $d['kode_internal'],
+                'id_pack'        => $pack_codes_inserted[(string) ($d['pack_code'] ?? '')] ?? null,
+                'pack_code'      => !empty($d['pack_code']) ? $d['pack_code'] : null,
                 'gross_weight'   => $d['berat_kotor'],
                 'net_weight'     => $d['berat_bersih'],
                 'length'         => $d['panjang'],
@@ -1586,6 +1644,16 @@ class Finalize_incoming extends Admin_Controller
 
         // Insert summary per material
         foreach ($summary_map as $s) {
+            $packs = $s['_packs'] ?? [];
+            unset($s['_packs']);
+            if (count($packs) === 1 && key($packs) !== '' && current($packs)) {
+                $s['id_pack']   = current($packs);
+                $s['pack_code'] = key($packs);
+            } else {
+                // Transaksi multi-pack: summary tetap agregat, pack ada di detail.
+                $s['id_pack']   = null;
+                $s['pack_code'] = null;
+            }
             $this->db->insert('warehouse_stock_transaction_summary', $s);
         }
 
@@ -1593,26 +1661,25 @@ class Finalize_incoming extends Admin_Controller
         $supplier_row = $this->db->get_where('new_supplier', ['kode_supplier' => $ros_header->id_supplier])->row();
         $nm_supplier  = $supplier_row ? $supplier_row->nama : '';
 
-        // ★★★ PERUBAHAN UTAMA ★★★
-        // value_inc_pro / value_inc_sli TIDAK LAGI dijumlah dari SUM(price_per_coil)
-        // per coil (yang rawan rounding error karena banyak baris). Sebagai
-        // gantinya, dialokasikan per PACK memakai largest-remainder, sehingga
-        // SUM(value_inc_pro + value_inc_sli) presisi 100% = SUM(total_nilai_inventory).
-        $pack_values = $this->_allocate_value_by_pack($coils_by_material_for_alloc);
-
-        $value_inc_pro = 0;
-        $value_inc_sli = 0;
-        foreach ($pack_values as $pack_id => $val) {
-            $kd = $pack_gudang_map[$pack_id] ?? '';
-            if ($kd === 'SLI') {
-                $value_inc_sli += $val;
-            } else {
-                $value_inc_pro += $val;
+        if ($importGlValues !== null) {
+            $value_inc_pro = $importGlValues['PRO'];
+            $value_inc_sli = $importGlValues['SLI'];
+        } else {
+            // Retain the existing allocation for local purchases.
+            $pack_values = $this->_allocate_value_by_pack($coils_by_material_for_alloc);
+            $value_inc_pro = 0;
+            $value_inc_sli = 0;
+            foreach ($pack_values as $pack_id => $val) {
+                $kd = $pack_gudang_map[$pack_id] ?? '';
+                if ($kd === 'SLI') {
+                    $value_inc_sli += $val;
+                } else {
+                    $value_inc_pro += $val;
+                }
             }
+            $value_inc_pro = round($value_inc_pro, 2);
+            $value_inc_sli = round($value_inc_sli, 2);
         }
-
-        $value_inc_pro = round($value_inc_pro, 2);
-        $value_inc_sli = round($value_inc_sli, 2);
 
         $this->db->insert('tr_incoming_header', [
             'kode_trans'         => $kode_incoming,
