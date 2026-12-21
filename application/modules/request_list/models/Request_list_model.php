@@ -46,6 +46,7 @@ class Request_list_model extends BF_Model
              ORDER BY pr.id DESC LIMIT 1) as pr_status_draft
         ", false);
         $this->db->from('tr_spk_material_header h');
+        $this->db->where('h.is_delete', 0);
 
         if ($status_filter === 'released') {
             $this->db->where('h.status', 'Released');
@@ -92,6 +93,7 @@ class Request_list_model extends BF_Model
     public function count_spk_filtered($search, $status_filter = 'waiting')
     {
         $this->db->from('tr_spk_material_header h');
+        $this->db->where('h.is_delete', 0);
 
         if ($status_filter === 'released') {
             $this->db->where('h.status', 'Released');
@@ -145,7 +147,7 @@ class Request_list_model extends BF_Model
                         WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
                     ) THEN 1 ELSE 0 END) as closed_count,
                     SUM(CASE WHEN h.status IN ('Material Requested', 'Material On Load', 'Material Confirmed', 'Released') THEN 1 ELSE 0 END) as all_count
-                FROM tr_spk_material_header h";
+                FROM tr_spk_material_header h WHERE h.is_delete = 0";
         $row = $this->db->query($sql)->row_array();
 
         return array(
@@ -178,7 +180,7 @@ class Request_list_model extends BF_Model
                  FROM tr_spk_material_detail d
                  WHERE d.spk_no = h.spk_no) AS produk_summary
             FROM tr_spk_material_header h
-            WHERE h.status != 'Cancelled'
+            WHERE h.is_delete = 0 AND h.status != 'Cancelled'
               AND NOT EXISTS (
                   SELECT 1
                   FROM production_reports pr
@@ -205,7 +207,7 @@ class Request_list_model extends BF_Model
     {
         $pack_code = trim((string) $pack_code);
         if ($pack_code === '') {
-            return ['status' => false, 'message' => 'Pack Number is required.'];
+            return ['status' => false, 'message' => 'Pack Number or Internal Code is required.'];
         }
 
         $pack = $this->db->query(
@@ -214,7 +216,23 @@ class Request_list_model extends BF_Model
         )->row_array();
 
         if (!$pack) {
-            return ['status' => false, 'message' => 'No. Pack "' . $pack_code . '" not found or inactive.'];
+            // QR coil dapat berisi Kode Internal saja atau Kode Internal/nama gudang.
+            $internalCode = trim(explode('/', $pack_code, 2)[0]);
+            $matches = $this->db->query(
+                "SELECT DISTINCT wp.* FROM warehouse_pack wp
+                 JOIN warehouse_stock_coil wsc ON wsc.id_pack = wp.id
+                 WHERE wp.status = 1 AND wsc.status = 1
+                   AND TRIM(wsc.kode_internal) <> ''
+                   AND UPPER(TRIM(wsc.kode_internal)) IN (UPPER(?), UPPER(?)) LIMIT 2",
+                [$pack_code, $internalCode]
+            )->result_array();
+            if (count($matches) > 1) {
+                return ['status' => false, 'message' => 'Internal Code matches more than one active pack. Please scan the Pack No.'];
+            }
+            if (!$matches) {
+                return ['status' => false, 'message' => 'Pack No. or Internal Code "' . $pack_code . '" not found or inactive.'];
+            }
+            $pack = $matches[0];
         }
 
         $pack_kd = strtoupper(trim((string) $pack['kd_gudang']));
@@ -310,7 +328,7 @@ class Request_list_model extends BF_Model
         $this->db->trans_begin();
 
         $spk = $this->db->query(
-            "SELECT * FROM tr_spk_material_header WHERE spk_no = ? LIMIT 1 FOR UPDATE",
+            "SELECT * FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 LIMIT 1 FOR UPDATE",
             [$spk_no]
         )->row_array();
 
@@ -447,7 +465,7 @@ class Request_list_model extends BF_Model
         $this->db->trans_begin();
 
         $old = $this->db->query(
-            "SELECT * FROM tr_spk_material_header WHERE spk_no = ? LIMIT 1 FOR UPDATE",
+            "SELECT * FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 LIMIT 1 FOR UPDATE",
             [$spk_no]
         )->row_array();
 
@@ -472,7 +490,7 @@ class Request_list_model extends BF_Model
             'updated_at' => $now,
         ];
 
-        $this->db->where('spk_no', $spk_no)->update('tr_spk_material_header', $update_data);
+        $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->update('tr_spk_material_header', $update_data);
 
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
@@ -505,6 +523,7 @@ class Request_list_model extends BF_Model
             ->from('tr_spk_material_header h')
             ->join('users u', 'u.id_user = h.created_by', 'left')
             ->where('h.spk_no', $spk_no)
+            ->where('h.is_delete', 0)
             ->get()
             ->row_array();
 
@@ -615,7 +634,7 @@ class Request_list_model extends BF_Model
     public function get_spk_with_details($spk_no)
     {
         // Get header
-        $header = $this->db->where('spk_no', $spk_no)->get('tr_spk_material_header')->row_array();
+        $header = $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->get('tr_spk_material_header')->row_array();
 
         if (!$header) {
             return null;
@@ -945,7 +964,7 @@ class Request_list_model extends BF_Model
      */
     public function update_spk_material_status($spk_no, $data)
     {
-        $this->db->where('spk_no', $spk_no);
+        $this->db->where('spk_no', $spk_no)->where('is_delete', 0);
         return $this->db->update('tr_spk_material_header', $data);
     }
 
@@ -1377,7 +1396,7 @@ class Request_list_model extends BF_Model
             ->count_all_results('tr_warehouse_request_header');
 
         if ($remaining_count == 0) {
-            $this->db->where('spk_no', $spk_no)->update('tr_spk_material_header', array(
+            $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->update('tr_spk_material_header', array(
                 'status' => 'Material Requested'
             ));
         }
@@ -1443,7 +1462,7 @@ class Request_list_model extends BF_Model
             ->count_all_results('tr_warehouse_request_header');
 
         if ($remaining_count == 0) {
-            $this->db->where('spk_no', $spk_no)->update('tr_spk_material_header', array(
+            $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->update('tr_spk_material_header', array(
                 'status' => 'Material Requested'
             ));
         }

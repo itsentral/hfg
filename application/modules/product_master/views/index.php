@@ -131,6 +131,7 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
                     // Produk baru: nama otomatis; produk yang diedit: nama tersimpan dipertahankan
                     namaManual = (id !== '');
                     namaDasar = '';
+                    scheduleDuplicateCheck();
                 }
             });
         });
@@ -188,6 +189,7 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
         $(document).on('input', '#nama', function() {
             namaManual = true;
         });
+        $(document).on('input change', '#nama, #code', scheduleDuplicateCheck);
         $(document).on('click', '#regenerateNama', function() {
             namaManual = false;
             ambilNamaDasar(false);
@@ -206,6 +208,7 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
                 dataType: 'json',
                 success: function(data) {
                     $('#code').val(data.code);
+                    scheduleDuplicateCheck();
                 }
             });
         });
@@ -282,7 +285,9 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
                             swal({
                                     title: "Success",
                                     text: res.pesan,
-                                    type: "success"
+                                    type: "success",
+                                    timer: 1500,
+                                    showConfirmButton: false
                                 },
                                 function() {
                                     window.location.reload(true);
@@ -336,7 +341,9 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
                             swal({
                                     title: "Success",
                                     text: res.pesan,
-                                    type: "success"
+                                    type: "success",
+                                    timer: 1500,
+                                    showConfirmButton: false
                                 },
                                 function() {
                                     window.location.reload(true);
@@ -406,6 +413,46 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
     // Status nama otomatis (lihat handler #nama, #tebal/#wide/#panjang, #regenerateNama, dan #code_lv3)
     var namaManual = false;
     var namaDasar = '';
+    var duplicateTimer;
+    var duplicateRequest;
+    var duplicateVersion = 0;
+
+    function scheduleDuplicateCheck() {
+        var version = ++duplicateVersion;
+        clearTimeout(duplicateTimer);
+        if (duplicateRequest) duplicateRequest.abort();
+
+        var code = $.trim($('#code').val() || '');
+        var nama = $.trim($('#nama').val() || '');
+        var id = $('#id').val() || '';
+        $('#code, #nama').removeClass('is-invalid');
+        $('#duplicate-code, #duplicate-nama').empty();
+        $('#save').prop('disabled', Boolean(code || nama));
+        if (!code && !nama) return;
+
+        duplicateTimer = setTimeout(function() {
+            duplicateRequest = $.ajax({
+                url: base_url + active_controller + 'check_duplicates',
+                type: 'POST',
+                dataType: 'json',
+                data: { id: id, code: code, nama: nama },
+                success: function(res) {
+                    if (version !== duplicateVersion) return;
+                    var errors = res.errors || {};
+                    ['code', 'nama'].forEach(function(field) {
+                        $('#' + field).toggleClass('is-invalid', Boolean(errors[field]));
+                        $('#duplicate-' + field).text(errors[field] || '');
+                    });
+                    $('#save').prop('disabled', Boolean(errors.code || errors.nama));
+                },
+                error: function(xhr, status) {
+                    if (version === duplicateVersion && status !== 'abort') {
+                        $('#save').prop('disabled', false);
+                    }
+                }
+            });
+        }, 300);
+    }
 
     // Ambil nama dasar (Type + Category + Jenis) dari server; setCode = isi juga kolom Product Code
     function ambilNamaDasar(setCode) {
@@ -443,6 +490,7 @@ $ENABLE_DELETE  = has_permission('Product_Master.Delete');
             }
         });
         $('#nama').val(namaDasar + (dimensi.length ? ' ' + dimensi.join(' X ') + ' M' : ''));
+        scheduleDuplicateCheck();
     }
 
     function get_cub() {

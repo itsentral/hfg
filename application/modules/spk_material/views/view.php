@@ -153,7 +153,7 @@ $is_editable = in_array($spk['status'], $editable_statuses ?? []);
         <div class="card-body">
             <div class="d-flex flex-wrap gap-2">
                 <!-- Print PDF always available -->
-                <a href="<?= site_url('spk_material/print_pdf/' . $spk['spk_no']) ?>" target="_blank" class="btn btn-secondary">
+                <a href="<?= site_url('spk_material/print_pdf') . '?spk_no=' . rawurlencode((string) $spk['spk_no']) ?>" target="_blank" class="btn btn-secondary">
                     <i class="fa fa-file-pdf"></i> Print PDF
                 </a>
             </div>

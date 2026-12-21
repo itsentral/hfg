@@ -29,7 +29,7 @@
                     <div class="col-md-4">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text"><i class="fa fa-search"></i></span>
-                            <input type="text" class="form-control" id="search-produksi" placeholder="Search pack / material...">
+                            <input type="text" class="form-control" id="search-produksi" placeholder="Search pack / material / internal code...">
                         </div>
                     </div>
                 </div>
@@ -40,6 +40,7 @@
                                 <th width="3%">No</th>
                                 <th class="text-center" width="10%">Pack</th>
                                 <th>Material</th>
+                                <th>Kode Internal</th>
                                 <th class="text-center" width="5%">Roll</th>
                                 <th class="text-end" width="9%">N.W. Total</th>
                                 <th class="text-end" width="9%">N.W. Per Roll</th>
@@ -49,7 +50,7 @@
                             </tr>
                         </thead>
                         <tbody id="tbody-produksi">
-                            <tr><td colspan="9" class="text-center py-3"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>
+                            <tr><td colspan="10" class="text-center py-3"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -61,7 +62,7 @@
                     <div class="col-md-4">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text"><i class="fa fa-search"></i></span>
-                            <input type="text" class="form-control" id="search-slitting" placeholder="Search pack / material...">
+                            <input type="text" class="form-control" id="search-slitting" placeholder="Search pack / material / internal code...">
                         </div>
                     </div>
                 </div>
@@ -72,6 +73,7 @@
                                 <th width="3%">No</th>
                                 <th class="text-center" width="10%">Pack</th>
                                 <th>Material</th>
+                                <th>Kode Internal</th>
                                 <th class="text-center" width="5%">Roll</th>
                                 <th class="text-end" width="9%">N.W. Total</th>
                                 <th class="text-end" width="9%">N.W. Per Roll</th>
@@ -81,7 +83,7 @@
                             </tr>
                         </thead>
                         <tbody id="tbody-slitting">
-                            <tr><td colspan="9" class="text-center py-3 text-muted">Click tab to load data.</td></tr>
+                            <tr><td colspan="10" class="text-center py-3 text-muted">Click tab to load data.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -110,7 +112,7 @@
                     <div class="col-md-4">
                         <div class="input-group input-group-sm">
                             <span class="input-group-text"><i class="fa fa-search"></i></span>
-                            <input type="text" class="form-control" id="search-history" placeholder="Filter pack / material...">
+                            <input type="text" class="form-control" id="search-history" placeholder="Filter pack / material / internal code...">
                         </div>
                     </div>
                 </div>
@@ -121,6 +123,7 @@
                                 <th width="3%">No</th>
                                 <th class="text-center" width="10%">Pack</th>
                                 <th>Material</th>
+                                <th>Kode Internal</th>
                                 <th class="text-center" width="5%">Roll</th>
                                 <th class="text-end" width="9%">N.W. Total</th>
                                 <th class="text-end" width="9%">N.W. Per Roll</th>
@@ -131,7 +134,7 @@
                             </tr>
                         </thead>
                         <tbody id="tbody-history">
-                            <tr><td colspan="10" class="text-center text-muted py-4"><i class="fa fa-info-circle"></i> Select a date then click <strong>Show</strong></td></tr>
+                            <tr><td colspan="11" class="text-center text-muted py-4"><i class="fa fa-info-circle"></i> Select a date then click <strong>Show</strong></td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -196,20 +199,41 @@ $(document).ready(function() {
         return html || '-';
     }
 
+    function escapeHtml(value) {
+        return String(value == null ? '' : value).replace(/[&<>"']/g, function(ch) {
+            return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch];
+        });
+    }
+
+    function internalCodes(value) {
+        var codes = Array.isArray(value) ? value : JSON.parse(value || '[]');
+        return [...new Set(codes.filter(function(code) { return code != null && String(code).trim() !== ''; }))].sort();
+    }
+
+    function renderInternalCodes(codes) {
+        if (codes.length === 0) return '-';
+        if (codes.length === 1) return escapeHtml(codes[0]);
+        return '<ul class="list-unstyled mb-0">' + codes.map(function(code) {
+            return '<li>' + escapeHtml(code) + '</li>';
+        }).join('') + '</ul>';
+    }
+
     /* ── Helper: render pack rows ── */
     function renderPackRows(data, tbodyId) {
         if (!data || data.length === 0) {
-            $('#' + tbodyId).html('<tr><td colspan="9" class="text-center text-muted py-3">No pack data available.</td></tr>');
+            $('#' + tbodyId).html('<tr><td colspan="10" class="text-center text-muted py-3">No pack data available.</td></tr>');
             return;
         }
         var html = '';
         data.forEach(function(row, i) {
+            var codes = internalCodes(row.kode_internal);
             var qrBtn = "<button type='button' class='btn btn-sm btn-info btn-show-qr' data-qr='" + row.pack_code + "'><i class='fa fa-qrcode'></i></button>";
             var detBtn = "<button type='button' class='btn btn-sm btn-outline-primary btn-show-pack-detail' data-pack-id='" + row.id_pack + "' data-pack-code='" + row.pack_code + "'><i class='fa fa-eye'></i></button>";
-            html += '<tr class="pack-row" data-search="' + (row.pack_code + ' ' + (row.materials_concat || '')).toLowerCase() + '">' +
+            html += '<tr class="pack-row" data-search="' + escapeHtml((row.pack_code + ' ' + (row.materials_concat || '') + ' ' + codes.join(' ')).toLowerCase()) + '">' +
                 '<td class="text-center">' + (i + 1) + '</td>' +
                 '<td class="text-center"><span class="badge bg-primary">' + row.pack_code + '</span></td>' +
                 '<td>' + parseMaterials(row.materials_concat) + '</td>' +
+                '<td>' + renderInternalCodes(codes) + '</td>' +
                 '<td class="text-center">' + (parseInt(row.roll_count) || 0) + '</td>' +
                 '<td class="text-end">' + parseFloat(row.total_nw || 0).toLocaleString('id-ID', {minimumFractionDigits: 2}) + '</td>' +
                 '<td class="text-end">' + parseFloat(row.nw_per_roll || 0).toLocaleString('id-ID', {minimumFractionDigits: 2}) + '</td>' +
@@ -223,15 +247,17 @@ $(document).ready(function() {
     /* ── Helper: render history rows ── */
     function renderHistoryRows(data) {
         if (!data || data.length === 0) {
-            $('#tbody-history').html('<tr><td colspan="10" class="text-center text-muted py-3">No data available for this date.</td></tr>');
+            $('#tbody-history').html('<tr><td colspan="11" class="text-center text-muted py-3">No data available for this date.</td></tr>');
             return;
         }
         var html = '';
         data.forEach(function(row, i) {
-            html += '<tr class="pack-row" data-search="' + (row.pack_code + ' ' + (row.materials_concat || '') + ' ' + (row.kd_gudang || '')).toLowerCase() + '">' +
+            var codes = internalCodes(row.kode_internal);
+            html += '<tr class="pack-row" data-search="' + escapeHtml((row.pack_code + ' ' + (row.materials_concat || '') + ' ' + codes.join(' ') + ' ' + (row.kd_gudang || '')).toLowerCase()) + '">' +
                 '<td class="text-center">' + (i + 1) + '</td>' +
                 '<td class="text-center"><span class="badge bg-primary">' + row.pack_code + '</span></td>' +
                 '<td>' + parseMaterials(row.materials_concat) + '</td>' +
+                '<td>' + renderInternalCodes(codes) + '</td>' +
                 '<td class="text-center">' + (parseInt(row.roll_count) || 0) + '</td>' +
                 '<td class="text-end">' + parseFloat(row.total_nw || 0).toLocaleString('id-ID', {minimumFractionDigits: 2}) + '</td>' +
                 '<td class="text-end">' + parseFloat(row.nw_per_roll || 0).toLocaleString('id-ID', {minimumFractionDigits: 2}) + '</td>' +
@@ -252,7 +278,7 @@ $(document).ready(function() {
     var slittingLoaded = false;
     document.getElementById('tab-slitting-coil-tab').addEventListener('shown.bs.tab', function() {
         if (!slittingLoaded) {
-            $('#tbody-slitting').html('<tr><td colspan="9" class="text-center py-3"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
+            $('#tbody-slitting').html('<tr><td colspan="10" class="text-center py-3"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
             $.post(siteurl + 'warehouse/get_packs_by_gudang', { kd_gudang: 'SLI' }, function(data) {
                 renderPackRows(data, 'tbody-slitting');
             }, 'json');
@@ -282,7 +308,7 @@ $(document).ready(function() {
 
             if (visible === 0) {
                 var cols = $('#' + tbodyId).closest('table').find('thead th').length;
-                $('#' + tbodyId).append('<tr class="no-result-row"><td colspan="' + cols + '" class="text-center text-muted py-3"><i class="fa fa-search"></i> No results found for "<b>' + kw + '</b>"</td></tr>');
+                $('#' + tbodyId).append('<tr class="no-result-row"><td colspan="' + cols + '" class="text-center text-muted py-3"><i class="fa fa-search"></i> No results found for "<b>' + escapeHtml(kw) + '</b>"</td></tr>');
             }
         });
     }
@@ -298,7 +324,7 @@ $(document).ready(function() {
     $('#btn-filter-hc').on('click', function() {
         var d = getYmd($('#hc_date_snap').val());
         if (!d) { Swal.fire({icon:'warning',title:'Warning',text:'Please select a date.'}); return; }
-        $('#tbody-history').html('<tr><td colspan="10" class="text-center py-3"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
+        $('#tbody-history').html('<tr><td colspan="11" class="text-center py-3"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
         $.post(siteurl + 'warehouse/get_packs_perday', { date_snap: d, kd_gudang: $('#hc_gudang').val() }, function(data) {
             renderHistoryRows(data);
             $('#btn-excel-hc').removeClass('d-none');
@@ -306,7 +332,7 @@ $(document).ready(function() {
     });
     $('#btn-reset-hc').on('click', function() {
         $('#hc_date_snap').val(''); $('#hc_gudang').val(''); $('#search-history').val('');
-        $('#tbody-history').html('<tr><td colspan="10" class="text-center text-muted py-4"><i class="fa fa-info-circle"></i> Select a date then click <strong>Show</strong></td></tr>');
+        $('#tbody-history').html('<tr><td colspan="11" class="text-center text-muted py-4"><i class="fa fa-info-circle"></i> Select a date then click <strong>Show</strong></td></tr>');
         $('#btn-excel-hc').addClass('d-none');
     });
     $('#btn-excel-hc').on('click', function() {

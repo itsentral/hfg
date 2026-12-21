@@ -480,7 +480,7 @@
         pinned: 'left',
         cellClass: 'd-flex align-items-center',
         cellRenderer: function(params) {
-          const spk = params.value || '-';
+          const spk = $('<div>').text(params.value || '-').html();
           const st = params.data.report_status;
           let badgeHtml = '';
           if (st === 'Done') {
@@ -556,12 +556,12 @@
               '</div>';
           } else if ((reportStatus === 'Draft' || reportStatus === 'On Hold') && spkNo) {
             return '<div class="d-flex align-items-center justify-content-center w-100">' +
-              '<a href="<?= site_url('production_report/create/') ?>' + encodeURIComponent(spkNo) + '" class="btn btn-sm btn-warning py-1 px-2 text-dark">' +
+              '<a href="<?= site_url('production_report/create') ?>?spk_no=' + encodeURIComponent(spkNo) + '" class="btn btn-sm btn-warning py-1 px-2 text-dark">' +
                 '<i class="fa fa-edit me-1"></i>Continue Draft</a>' +
               '</div>';
           } else {
             return '<div class="d-flex align-items-center justify-content-center w-100">' +
-              '<a href="<?= site_url('production_report/create/') ?>' + encodeURIComponent(spkNo) + '" class="btn btn-sm btn-primary py-1 px-2">' +
+              '<a href="<?= site_url('production_report/create') ?>?spk_no=' + encodeURIComponent(spkNo) + '" class="btn btn-sm btn-primary py-1 px-2">' +
                 'Create Report <i class="fa fa-arrow-right ms-1"></i></a>' +
               '</div>';
           }

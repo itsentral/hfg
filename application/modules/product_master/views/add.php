@@ -93,6 +93,7 @@ $status2         = (!empty($listData[0]->status) && $listData[0]->status == '0')
 	<div class="col-md-10">
 		<input type="text" class="form-control" id="nama" name="nama"
 			required placeholder="Product Master Name" value="<?= $nama; ?>">
+		<div id="duplicate-nama" class="text-danger small mt-1" role="status"></div>
 		<small class="text-muted">
 			Otomatis: Product Type + Category + Jenis + Tebal &times; Lebar &times; Panjang M (dapat diedit manual).
 			<span style="cursor:pointer;" class="text-primary" id="regenerateNama">Regenerate</span>
@@ -136,6 +137,7 @@ $status2         = (!empty($listData[0]->status) && $listData[0]->status == '0')
 	<div class="col-md-4">
 		<input type="text" class="form-control" id="code" name="code"
 			value="<?= $code; ?>" placeholder="Product Code">
+		<div id="duplicate-code" class="text-danger small mt-1" role="status"></div>
 		<small>
 			<span style="cursor:pointer;" class="text-primary" id="updateManualCode">
 				Update Code Program

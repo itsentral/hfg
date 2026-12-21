@@ -40,7 +40,11 @@ class New_ros extends Admin_Controller
         $urut1 = 1;
         $urut2 = 0;
 
-        foreach ($query->result_array() as $row) {
+        $rows = $query->result_array();
+        $packing_statuses = $this->New_ros_model->get_packing_list_statuses(array_column($rows, 'id'));
+        foreach ($rows as $row) {
+            $packing = $packing_statuses[$row['id']];
+            $packing_badge = $this->packing_list_badge($packing);
             $start_dari = $requestData['start'];
             $asc_desc   = $requestData['order'][0]['dir'];
             $nomor = ($asc_desc == 'asc') ? ($totalData - $start_dari) - $urut2 : $urut1 + $start_dari;
@@ -93,6 +97,7 @@ class New_ros extends Admin_Controller
             $nestedData[] = "<div class='text-left'>" . ($row['no_surat'] ?: $row['no_po']) . "</div>";
             $nestedData[] = "<div class='text-left'>{$row['nm_supplier']}</div>";
             $nestedData[] = "<div class='text-end'>" . number_format((float) $row['nilai_po_pib_rp'], 2) . "</div>";
+            $nestedData[] = "<div class='text-center'>{$packing_badge}</div>";
             $nestedData[] = "<div class='text-center'>{$sts}</div>";
             $nestedData[] = "<div class='text-center'>{$action_buttons}</div>";
 
@@ -107,6 +112,18 @@ class New_ros extends Admin_Controller
             "recordsFiltered" => intval($totalFiltered),
             "data"            => $data
         ]);
+    }
+
+    private function packing_list_badge(array $packing)
+    {
+        $badges = [
+            'not_uploaded' => ['danger', 'Not Uploaded'],
+            'incomplete' => ['warning text-dark', 'Incomplete'],
+            'complete' => ['success', 'Complete'],
+        ];
+        $badge = $badges[$packing['status']];
+        $hint = $packing['status'] === 'not_uploaded' ? 'Packing list has not been uploaded.' : ($packing['errors'][0] ?? 'Packing list validation passed.');
+        return '<span class="badge bg-' . $badge[0] . '" title="' . html_escape($hint) . '">' . $badge[1] . '</span>';
     }
 
     // ─── AJAX: List ROS di Payment Process (grouped per ROS + detail payment) ──
@@ -143,8 +160,10 @@ class New_ros extends Admin_Controller
             }
         }
         $bmComponents = ros_bm_components_by_payment($this->db, $bmIds);
+        $packing_statuses = $this->New_ros_model->get_packing_list_statuses(array_column($ros_list, 'id'));
         $result = [];
         foreach ($ros_list as $ros) {
+            $ros['packing_list_badge'] = $this->packing_list_badge($packing_statuses[$ros['id']]);
             $ros['payments'] = $paymentsByRos[$ros['id']] ?? [];
             foreach ($ros['payments'] as &$payment) {
                 $payment['bm_components'] = array_values($bmComponents[$payment['id']] ?? []);
@@ -370,7 +389,7 @@ class New_ros extends Admin_Controller
             }
         }
         foreach ($materials as &$mat) {
-            $mat['coils'] = $this->New_ros_model->get_coils($mat['id']);
+            $mat['coils'] = $this->New_ros_model->get_coils($mat['id'], true);
         }
         $others        = $this->New_ros_model->get_others($id_ros);
         $list_supplier = $this->db->get_where('new_supplier', ['deleted_by' => null])->result_array();
@@ -620,6 +639,9 @@ class New_ros extends Admin_Controller
         }
         $seen = [];
         foreach ($post['mat'] as &$material) {
+            if (!is_array($material) || (isset($material['coil']) && !is_array($material['coil']))) {
+                throw new InvalidArgumentException('Invalid packing list data. Reopen the form.');
+            }
             $id = $material['id_po_detail'] ?? null;
             if (!is_scalar($id) || !ctype_digit((string) $id) || (int) $id < 1) {
                 throw new InvalidArgumentException('Missing or invalid PO detail ID. Reopen the form.');
@@ -661,10 +683,19 @@ class New_ros extends Admin_Controller
                 }
             }
         }
-        if (!$is_new && count($seen) !== count($expected)) {
+        if (count($seen) !== count($is_new ? $po_items : $expected)) {
             throw new InvalidArgumentException('Incomplete ROS material list. Reopen the form before saving.');
         }
         unset($material);
+        $packing = $this->New_ros_model->packing_list_validation($post['mat']);
+        if ($packing['record_count'] > 0 && $packing['status'] !== 'complete') {
+            throw new InvalidArgumentException(implode("\n", array_slice($packing['errors'], 0, 10)));
+        }
+        if (isset($post['packing_list_record_count'])
+            && (!is_scalar($post['packing_list_record_count']) || !ctype_digit((string) $post['packing_list_record_count'])
+                || (int) $post['packing_list_record_count'] !== $packing['record_count'])) {
+            throw new InvalidArgumentException('Packing list data is incomplete. Reopen the form and save again.');
+        }
         $upload_error = $_FILES['doc_pib']['error'] ?? UPLOAD_ERR_NO_FILE;
         if ($upload_error !== UPLOAD_ERR_OK && $upload_error !== UPLOAD_ERR_NO_FILE) {
             throw new InvalidArgumentException('The PIB document upload failed. Check the file size and try again.');
@@ -678,6 +709,14 @@ class New_ros extends Admin_Controller
         $post = $this->input->post();
         $is_new = ($post['id_ros'] ?? null) === 'New';
         $this->auth->restrict($is_new ? $this->addPermission : $this->managePermission);
+        if (array_key_exists('mat_json', $post) || array_key_exists('packing_list_record_count', $post)) {
+            $post['mat'] = is_string($post['mat_json'] ?? null) ? json_decode($post['mat_json'], true) : null;
+            if (!is_array($post['mat']) || !isset($post['packing_list_record_count'])) {
+                echo json_encode(['status' => 0, 'msg' => 'Unable to read complete material and packing list data. Reopen the form.']);
+                return;
+            }
+            unset($post['mat_json']);
+        }
         $this->run_pack_save(function () use ($post, $is_new) {
             $this->save_ros($post, $is_new);
         });
@@ -702,6 +741,45 @@ class New_ros extends Admin_Controller
         try {
             $audit = [];
             $post = $this->validate_ros_save($post, $is_new, $audit);
+            if (!$is_new) {
+                $stored = $this->New_ros_model->get_materials_with_coils([$post['id_ros']]);
+                $before = $stored[$post['id_ros']] ?? [];
+                $old_total = array_sum(array_map(static function ($m) { return count($m['coils']); }, $before));
+                $new_total = array_sum(array_map(static function ($m) { return count($m['coil'] ?? []); }, $post['mat']));
+                if ($old_total > 0 && $new_total === 0) {
+                    throw new InvalidArgumentException('Existing packing list data is missing from the form. Reopen and save again.');
+                }
+                $po_items = array_column($this->New_ros_model->get_po_materials($post['no_po']), null, 'id_po_detail');
+                $links = $this->New_ros_model->resolve_draft_references($before, $po_items);
+                $previous = [];
+                foreach ($before as $m) $previous[$links[$m['id_po_detail']]] = $m;
+                foreach ($post['mat'] as $m) {
+                    $old_coils = $previous[$m['id_po_detail']]['coils'] ?? [];
+                    $new_coils = $m['coil'] ?? [];
+                    $old_by_code = array_column($old_coils, null, 'kode_internal');
+                    $new_by_code = array_column($new_coils, null, 'kode_internal');
+                    $key = 'Item ' . $m['id_barang'] . ' (#' . $m['id_po_detail'] . ')';
+                    if (count($old_coils) !== count($new_coils)) {
+                        $audit['detail_changes'][$key . ' - Coil Count'] = ['old' => count($old_coils), 'new' => count($new_coils)];
+                    }
+                    $removed = array_diff_key($old_by_code, $new_by_code);
+                    $added = array_diff_key($new_by_code, $old_by_code);
+                    if ($removed || $added) {
+                        $audit['detail_changes'][$key . ' - Internal Codes'] = [
+                            'old' => implode(', ', array_keys($removed)), 'new' => implode(', ', array_keys($added)),
+                        ];
+                    }
+                    foreach (array_intersect_key($new_by_code, $old_by_code) as $code => $coil) {
+                        foreach (['no_coil', 'berat_bersih', 'berat_kotor', 'panjang', 'bpm', 'pack_no', 'qty_roll', 'is_baby_coil'] as $field) {
+                            $old_value = $old_by_code[$code][$field] ?? null;
+                            $new_value = $coil[$field] ?? null;
+                            if ($old_value != $new_value) {
+                                $audit['detail_changes'][$key . ' - ' . $code . ' - ' . $field] = ['old' => $old_value, 'new' => $new_value];
+                            }
+                        }
+                    }
+                }
+            }
         } catch (InvalidArgumentException $e) {
             $this->db->trans_rollback();
             echo json_encode(['status' => 0, 'msg' => $e->getMessage()]);
@@ -1117,6 +1195,17 @@ class New_ros extends Admin_Controller
             }
         }
 
+        $persisted = $this->New_ros_model->get_packing_list_statuses([$id_ros])[$id_ros];
+        $submitted_count = array_sum(array_map(static function ($m) { return count($m['coil'] ?? []); }, $post['mat']));
+        if ($persisted['record_count'] !== $submitted_count
+            || ($submitted_count > 0 && $persisted['status'] !== 'complete')) {
+            $this->db->trans_rollback();
+            $message = 'The packing list could not be saved completely. ' . ($persisted['errors'][0] ?? '');
+            write_log('New ROS', 'Save ROS', 'Failed to save packing list: ' . $id_ros, ['error' => $message], null, 0);
+            echo json_encode(['status' => 0, 'msg' => $message]);
+            return;
+        }
+
         // ── Hitung dan simpan GL Values ke tr_ros_header ──
         $this->_calculate_and_save_gl_values($id_ros);
 
@@ -1224,6 +1313,7 @@ class New_ros extends Admin_Controller
         $sheet->getColumnDimension('G')->setWidth(10);  // BPM
         $sheet->getColumnDimension('H')->setWidth(12);  // Qty Roll
         $sheet->getColumnDimension('I')->setWidth(10);  // Pack
+        $sheet->getColumnDimension('J')->setWidth(16);  // ID PO Detail
 
         // ── Header Row ──
         $sheet->setCellValue('A1', 'COIL NO.');
@@ -1235,7 +1325,8 @@ class New_ros extends Admin_Controller
         $sheet->setCellValue('G1', 'BPM');
         $sheet->setCellValue('H1', "Qty\nRoll");
         $sheet->setCellValue('I1', 'Pack');
-        $sheet->getStyle('A1:I1')->applyFromArray($headerStyle);
+        $sheet->setCellValue('J1', 'ID PO Detail');
+        $sheet->getStyle('A1:J1')->applyFromArray($headerStyle);
         $sheet->getRowDimension(1)->setRowHeight(30);
 
         // ── Data Rows: 1 baris per coil, sudah disiapkan sesuai jumlah ──
@@ -1272,7 +1363,8 @@ class New_ros extends Admin_Controller
                 $sheet->setCellValue('H' . $row, '');            // Qty Roll
                 $sheet->setCellValue('I' . $row, '');            // Pack
 
-                $sheet->getStyle('A' . $row . ':I' . $row)->applyFromArray($matStyle);
+                $sheet->setCellValue('J' . $row, $mat['id_po_detail'] ?? '');
+                $sheet->getStyle('A' . $row . ':J' . $row)->applyFromArray($matStyle);
                 $sheet->getRowDimension($row)->setRowHeight(18);
                 $row++;
             }
@@ -1306,6 +1398,25 @@ class New_ros extends Admin_Controller
     // Bisa dipakai untuk ROS baru (belum disimpan) maupun edit
     public function parse_packing_list()
     {
+        $id_ros = $this->input->post('id_ros');
+        $no_po = $this->input->post('no_po');
+        $id_supplier = $this->input->post('id_supplier');
+        if ($id_ros && $id_ros !== 'New') {
+            $this->auth->restrict($this->managePermission);
+            $header = $this->New_ros_model->get_header($id_ros);
+            if (!$header || (string) $header['status'] !== '0' || $header['no_po'] !== $no_po) {
+                echo json_encode(['status' => 0, 'msg' => 'Select the purchase order of a draft ROS.']);
+                return;
+            }
+        } else {
+            $this->auth->restrict($this->addPermission);
+        }
+        $materials = $this->New_ros_model->get_po_materials($no_po);
+        if (!$materials || (string) $materials[0]['id_suplier'] !== (string) $id_supplier) {
+            echo json_encode(['status' => 0, 'msg' => 'Select a valid supplier and purchase order first.']);
+            return;
+        }
+
         // Upload file
         $config['upload_path']   = FCPATH . 'uploads/new_ros/';
         $config['allowed_types'] = 'xlsx|xls';
@@ -1400,8 +1511,12 @@ class New_ros extends Admin_Controller
             }
         }
 
+        $id_column = $col_pack === 'I' ? 'J' : 'K';
+        $has_detail_id = strtolower(trim((string) $sheet->getCell($id_column . ($start_row - 1))->getValue())) === 'id po detail';
+
         $counter = $existing_count + 1;
         $coils   = [];
+        $row_errors = [];
 
         for ($row = $start_row; $row <= $highRow; $row++) {
             $getCellValue = function ($col) use ($sheet, $row) {
@@ -1422,10 +1537,22 @@ class New_ros extends Admin_Controller
             $qty_roll   = $getCellValue($col_qty_roll);
             $pack       = $getCellValue($col_pack);
 
-            if (empty($coil_no) || strtolower((string) $coil_no) == 'total') continue;
-            if (strpos(strtolower((string) $coil_no), 'error') !== false) continue;
-            // Skip baris kosong (baris pemisah antar material)
-            if (empty($nama_alias) && empty($nm_barang)) continue;
+            $detail_id = $has_detail_id ? $getCellValue($id_column) : '';
+            if (strtolower($coil_no) === 'total') continue;
+            $cells = [$coil_no, $nama_alias, $nm_barang, $nw, $gw, $length, $bpm, $qty_roll, $pack, $detail_id];
+            if (!array_filter($cells, static function ($value) { return trim((string) $value) !== ''; })) continue;
+
+            $errors = $this->New_ros_model->packing_coil_field_errors([
+                'no_coil' => $coil_no, 'berat_bersih' => $nw, 'berat_kotor' => $gw,
+                'panjang' => $length, 'bpm' => $bpm, 'qty_roll' => $qty_roll, 'pack_no' => $pack,
+            ], false);
+            $matched_material = $this->New_ros_model->match_packing_material($materials, $detail_id, $nm_barang, $nama_alias);
+            $matched_detail_id = $matched_material['id_po_detail'] ?? null;
+            if ($matched_detail_id === null) $errors[] = 'Material must match a unique PO detail';
+            if ($errors) {
+                $row_errors[] = 'Excel row ' . $row . ': ' . implode('; ', $errors) . '.';
+                continue;
+            }
 
             $nw_val     = (float) str_replace(',', '', (string) $nw);
             $gw_val     = (float) str_replace(',', '', (string) $gw);
@@ -1447,6 +1574,8 @@ class New_ros extends Admin_Controller
                     'is_baby_coil'   => 0,
                     'qty_roll'       => $qty_roll_val,
                     'pack_no'        => $pack_val,
+                    'id_po_detail'   => $matched_detail_id,
+                    'excel_row'      => $row,
                     'nama_alias'     => $nama_alias,
                     'nm_barang'      => $nm_barang,
                     'berat_bersih'   => $nw_val,
@@ -1468,6 +1597,8 @@ class New_ros extends Admin_Controller
                         'is_baby_coil'   => 1,
                         'qty_roll'       => 1,
                         'pack_no'        => $pack_val,
+                        'id_po_detail'   => $matched_detail_id,
+                        'excel_row'      => $row,
                         'nama_alias'     => $nama_alias,
                         'nm_barang'      => $nm_barang,
                         'berat_bersih'   => round($nw_avg, 4),
@@ -1487,6 +1618,8 @@ class New_ros extends Admin_Controller
                     'is_baby_coil'   => 0,
                     'qty_roll'       => 1,
                     'pack_no'        => $pack_val,
+                    'id_po_detail'   => $matched_detail_id,
+                    'excel_row'      => $row,
                     'nama_alias'     => $nama_alias,
                     'nm_barang'      => $nm_barang,
                     'berat_bersih'   => $nw_val,
@@ -1499,8 +1632,19 @@ class New_ros extends Admin_Controller
             }
         }
 
+        if ($row_errors) {
+            echo json_encode(['status' => 0, 'msg' => 'Check the packing list Excel rows.', 'errors' => $row_errors]);
+            return;
+        }
+        $by_detail = [];
+        foreach ($coils as $coil) $by_detail[$coil['id_po_detail']][] = $coil;
+        foreach ($materials as &$material) $material['coils'] = $by_detail[$material['id_po_detail']] ?? [];
+        unset($material);
+        $packing = $this->New_ros_model->packing_list_validation($materials);
+
         echo json_encode([
             'status'        => 1,
+            'validation'    => $packing,
             'msg'           => 'Successfully read ' . count($coils ?? []) . ' coil rows.',
             'coils'         => $coils,
             'total'         => count($coils ?? []),
@@ -1520,8 +1664,14 @@ class New_ros extends Admin_Controller
 
         // Cek ROS exists
         $header = $this->New_ros_model->get_header($id_ros);
-        if (!$header) {
-            echo json_encode(['status' => 0, 'msg' => 'ROS data not found.']);
+        if (!$header || (string) $header['status'] !== '0') {
+            echo json_encode(['status' => 0, 'msg' => 'Only a draft ROS can accept a packing list.']);
+            return;
+        }
+
+        $existing = $this->New_ros_model->get_packing_list_statuses([$id_ros])[$id_ros];
+        if ($existing['record_count'] > 0) {
+            echo json_encode(['status' => 0, 'msg' => 'Open Edit ROS to replace an existing packing list.']);
             return;
         }
 
@@ -1571,18 +1721,6 @@ class New_ros extends Admin_Controller
         if (empty($materials)) {
             echo json_encode(['status' => 0, 'msg' => 'No materials found in this ROS. Please load PO data and save first.']);
             return;
-        }
-
-        // Build lookup: nm_alias / nm_barang (lowercase) → material id
-        $mat_lookup = [];
-        foreach ($materials as $mat) {
-            $key = strtolower(trim((string) $mat['nm_alias']));
-            if ($key) $mat_lookup[$key] = $mat['id'];
-            $key2 = strtolower(trim((string) $mat['nm_barang']));
-            if ($key2 && !isset($mat_lookup[$key2])) $mat_lookup[$key2] = $mat['id'];
-            // Juga nm_erp
-            $key3 = strtolower(trim((string) $mat['nm_erp']));
-            if ($key3 && !isset($mat_lookup[$key3])) $mat_lookup[$key3] = $mat['id'];
         }
 
         // Ambil inisial supplier
@@ -1639,6 +1777,9 @@ class New_ros extends Admin_Controller
             }
         }
 
+        $id_column = $col_pack === 'I' ? 'J' : 'K';
+        $has_detail_id = strtolower(trim((string) $sheet->getCell($id_column . ($start_row - 1))->getValue())) === 'id po detail';
+
         // Hitung existing coil count untuk counter kode internal
         $this->db->select('c.id');
         $this->db->from('tr_ros_material_coil c');
@@ -1649,6 +1790,7 @@ class New_ros extends Admin_Controller
 
         $rows_parsed = 0;
         $rows_matched = 0;
+        $row_errors = [];
 
         for ($row = $start_row; $row <= $highRow; $row++) {
             $getCellValue = function ($col) use ($sheet, $row) {
@@ -1669,9 +1811,20 @@ class New_ros extends Admin_Controller
             $qty_roll    = $getCellValue($col_qty_roll);
             $pack        = $getCellValue($col_pack);
 
-            // Skip row kosong atau row TOTAL/ERROR
-            if (empty($coil_no) || strtolower((string) $coil_no) == 'total') continue;
-            if (strpos(strtolower((string) $coil_no), 'error') !== false) continue;
+            $detail_id = $has_detail_id ? $getCellValue($id_column) : '';
+            if (strtolower($coil_no) === 'total') continue;
+            $cells = [$coil_no, $nm_po, $coil_number, $nw, $gw, $length, $bpm, $qty_roll, $pack, $detail_id];
+            if (!array_filter($cells, static function ($value) { return trim((string) $value) !== ''; })) continue;
+            $errors = $this->New_ros_model->packing_coil_field_errors([
+                'no_coil' => $coil_no, 'berat_bersih' => $nw, 'berat_kotor' => $gw,
+                'panjang' => $length, 'bpm' => $bpm, 'qty_roll' => $qty_roll, 'pack_no' => $pack,
+            ], false);
+            $matched_material = $this->New_ros_model->match_packing_material($materials, $detail_id, $coil_number, $nm_po);
+            if (!$matched_material) $errors[] = 'Material must match a unique PO detail';
+            if ($errors) {
+                $row_errors[] = 'Excel row ' . $row . ': ' . implode('; ', $errors) . '.';
+                continue;
+            }
 
             $nw_val       = (float) str_replace(',', '', (string) $nw);
             $gw_val       = (float) str_replace(',', '', (string) $gw);
@@ -1681,8 +1834,7 @@ class New_ros extends Admin_Controller
             $pack_val     = trim((string) $pack) !== '' ? (int) $pack : null;
 
             // Match material
-            $nm_po_lower = strtolower(trim((string) $nm_po));
-            $id_ros_material = isset($mat_lookup[$nm_po_lower]) ? $mat_lookup[$nm_po_lower] : null;
+            $id_ros_material = $matched_material['id'] ?? null;
             $is_matched = $id_ros_material ? 1 : 0;
 
             // Jika qty_roll > 1, insert mother coil + baby coils
@@ -1774,6 +1926,18 @@ class New_ros extends Admin_Controller
             }
         }
 
+        $temp_coils = $this->db->get_where('tr_ros_upload_temp', ['id_ros' => $id_ros, 'session_id' => $session_id])->result_array();
+        $by_material = [];
+        foreach ($temp_coils as $coil) $by_material[$coil['id_ros_material']][] = $coil;
+        foreach ($materials as &$material) $material['coils'] = $by_material[$material['id']] ?? [];
+        unset($material);
+        $packing = $this->New_ros_model->packing_list_validation($materials);
+        if ($row_errors || $packing['status'] !== 'complete') {
+            $this->db->delete('tr_ros_upload_temp', ['id_ros' => $id_ros, 'session_id' => $session_id]);
+            echo json_encode(['status' => 0, 'msg' => 'Check the packing list.', 'errors' => array_merge($row_errors, $packing['errors'])]);
+            return;
+        }
+
         // Simpan info file ke header
         $this->db->update('tr_ros_header', [
             'file_original_name_packing_list' => $original_name,
@@ -1781,6 +1945,9 @@ class New_ros extends Admin_Controller
             'modified_by'        => $this->auth->user_id(),
             'modified_on'        => date('Y-m-d H:i:s')
         ], ['id' => $id_ros]);
+
+        write_log('New ROS', 'Upload Packing List', 'Packing list uploaded for ROS: ' . $id_ros,
+            ['old' => $header, 'new' => $this->New_ros_model->get_header($id_ros)], null, 1);
 
         echo json_encode([
             'status'       => 1,
@@ -1831,24 +1998,39 @@ class New_ros extends Admin_Controller
 
         $temp_data = $this->db->get_where('tr_ros_upload_temp', [
             'id_ros'     => $id_ros,
-            'session_id' => $session_id,
-            'is_matched' => 1
+            'session_id' => $session_id
         ])->result_array();
 
         if (empty($temp_data)) {
-            echo json_encode(['status' => 0, 'msg' => 'No data available for confirmation.']);
-            return;
+            throw new DomainException('No data available for confirmation.');
         }
 
         // Hitung price_per_coil per material (hanya coil fisik: baby coils + normal coils)
         // Mother coil dengan qty_roll > 1 TIDAK dihitung karena bukan unit fisik terpisah
         $coil_count_per_mat = [];
         foreach ($temp_data as $row) {
+            if (empty($row['is_matched']) || empty($row['id_ros_material'])) {
+                throw new DomainException('Each packing list row must match a unique PO material.');
+            }
             $is_mother_with_baby = ((int) $row['is_baby_coil'] === 0 && (int) $row['qty_roll'] > 1);
             if ($is_mother_with_baby) continue; // skip mother dari hitungan
             $id_mat = $row['id_ros_material'];
             $coil_count_per_mat[$id_mat] = isset($coil_count_per_mat[$id_mat])
                 ? $coil_count_per_mat[$id_mat] + 1 : 1;
+        }
+
+        $materials = $this->New_ros_model->get_materials_with_coils([$id_ros])[$id_ros] ?? [];
+        $existing = $this->New_ros_model->packing_list_validation($materials);
+        if ($existing['record_count'] > 0) {
+            throw new DomainException('Open Edit ROS to replace an existing packing list.');
+        }
+        $by_material = [];
+        foreach ($temp_data as $row) $by_material[$row['id_ros_material']][] = $row;
+        foreach ($materials as &$material) $material['coils'] = $by_material[$material['id']] ?? [];
+        unset($material);
+        $packing = $this->New_ros_model->packing_list_validation($materials);
+        if ($packing['status'] !== 'complete' || $packing['record_count'] !== count($temp_data)) {
+            throw new DomainException(implode("\n", array_slice($packing['errors'], 0, 10)) ?: 'Invalid packing list material association.');
         }
 
         // Ambil total_nilai_inventory per id_ros_material
@@ -1940,7 +2122,7 @@ class New_ros extends Admin_Controller
                 'created_on'      => date('Y-m-d H:i:s')
             ]);
 
-            $mother_id_map[(string) ($row['no_coil'] ?? '')] = $this->db->insert_id();
+            $mother_id_map[$id_mat . ':' . (string) ($row['no_coil'] ?? '')] = $this->db->insert_id();
             $inserted++;
 
             if ($id_ros_pack && !isset($material_pack_assigned[$id_mat])) {
@@ -1962,8 +2144,8 @@ class New_ros extends Admin_Controller
 
             // Resolve parent_coil_id dari mother_id_map
             $parent_coil_id = null;
-            if (!empty($row['parent_no_coil']) && isset($mother_id_map[(string) ($row['parent_no_coil'] ?? '')])) {
-                $parent_coil_id = $mother_id_map[(string) ($row['parent_no_coil'] ?? '')];
+            if (!empty($row['parent_no_coil']) && isset($mother_id_map[$id_mat . ':' . (string) ($row['parent_no_coil'] ?? '')])) {
+                $parent_coil_id = $mother_id_map[$id_mat . ':' . (string) ($row['parent_no_coil'] ?? '')];
             }
 
             $this->db->insert('tr_ros_material_coil', [
@@ -1994,6 +2176,10 @@ class New_ros extends Admin_Controller
             $this->db->update('tr_ros_material', ['id_ros_pack' => $id_pack], ['id' => $id_mat]);
         }
 
+        $persisted = $this->New_ros_model->get_packing_list_statuses([$id_ros])[$id_ros];
+        if ($persisted['status'] !== 'complete' || $persisted['record_count'] !== count($temp_data)) {
+            throw new DomainException('The packing list could not be saved completely. ' . ($persisted['errors'][0] ?? ''));
+        }
         $this->db->delete('tr_ros_upload_temp', ['id_ros' => $id_ros, 'session_id' => $session_id]);
 
         if ($this->db->trans_status() === false) {
@@ -2004,7 +2190,15 @@ class New_ros extends Admin_Controller
             if (!$this->db->trans_commit()) {
                 throw new RuntimeException('Could not commit the packing list transaction.');
             }
-            write_log('New ROS', 'Confirm Upload Packing List', "Successfully saved {$inserted} coils for ROS: " . $id_ros, array('id_ros' => $id_ros, 'inserted' => $inserted), null, 1);
+            $detail_changes = [];
+            foreach ($materials as $material) {
+                $detail_changes['Item ' . $material['id_barang'] . ' (#' . $material['id'] . ') - Coil Count'] = [
+                    'old' => 0, 'new' => count($material['coils']),
+                ];
+            }
+            write_log('New ROS', 'Confirm Upload Packing List', "Successfully saved {$inserted} coils for ROS: " . $id_ros,
+                ['old' => ['id_ros' => $id_ros, 'coil_count' => 0], 'new' => ['id_ros' => $id_ros, 'coil_count' => $inserted],
+                    'detail_changes' => $detail_changes], null, 1);
             echo json_encode(['status' => 1, 'msg' => "Successfully saved {$inserted} coils.", 'total' => $inserted]);
         }
     }
@@ -2321,22 +2515,8 @@ class New_ros extends Admin_Controller
 
     private function packing_list_error(array $materials)
     {
-        if (!$materials) {
-            return 'At least one PO material is required.';
-        }
-        foreach ($materials as $material) {
-            if (empty($material['coils'])) {
-                return 'Upload packing list data for each PO material before closing the ROS.';
-            }
-            foreach ($material['coils'] as $coil) {
-                $net = (float) $coil['berat_bersih'];
-                $gross = (float) $coil['berat_kotor'];
-                if (trim((string) $coil['no_coil']) === '' || $net <= 0 || $gross < $net) {
-                    return 'Every coil must have a number, positive net weight and gross weight at least equal to net weight.';
-                }
-            }
-        }
-        return null;
+        $packing = $this->New_ros_model->packing_list_validation($materials);
+        return $packing['status'] === 'complete' ? null : implode("\n", array_slice($packing['errors'], 0, 10));
     }
 
     public function close_ros()
@@ -2352,11 +2532,7 @@ class New_ros extends Admin_Controller
             if (!$header || (string) $header['status'] !== '0') {
                 throw new DomainException('Data not found or status is no longer Draft.');
             }
-            $materials = $this->New_ros_model->get_materials($id_ros);
-            foreach ($materials as &$material) {
-                $material['coils'] = $this->New_ros_model->get_coils($material['id']);
-            }
-            unset($material);
+            $materials = $this->New_ros_model->get_materials_with_coils([$id_ros])[$id_ros] ?? [];
             if ($message = $this->draft_reference_error($header, $materials) ?: $this->packing_list_error($materials)) {
                 throw new DomainException($message);
             }
@@ -2451,14 +2627,15 @@ class New_ros extends Admin_Controller
             log_message('error', 'ROS close: ' . $e->getMessage());
             $msg = $e instanceof DomainException ? $e->getMessage() : 'Could not close ROS. Check the costs and journal template.';
             write_log('New ROS', 'Close ROS', 'Close failed: ' . $id_ros, ['error' => $msg], null, 0);
-            echo json_encode(['status' => 0, 'msg' => $msg]);
-            return;
+            return $this->output->set_content_type('application/json')
+                ->set_output(json_encode(['status' => 0, 'msg' => $msg]));
         } finally {
             $this->db->db_debug = $debug;
         }
         write_log('New ROS', 'Close ROS', 'Closed ROS: ' . $id_ros,
             ['old' => $header, 'new' => $after, 'detail_changes' => $changes], null, 1);
-        echo json_encode(['status' => 1, 'msg' => 'ROS closed successfully.']);
+        return $this->output->set_content_type('application/json')
+            ->set_output(json_encode(['status' => 1, 'msg' => 'ROS closed successfully.']));
     }
 
     /**
@@ -2572,9 +2749,10 @@ class New_ros extends Admin_Controller
             return;
         }
 
-        $materials = $this->New_ros_model->get_materials($id_ros);
+        $materials = $this->New_ros_model->get_materials_with_coils([$id_ros])[$id_ros] ?? [];
+        $packing = $this->New_ros_model->packing_list_validation($materials);
         foreach ($materials as &$mat) {
-            $coils = $this->New_ros_model->get_coils($mat['id']);
+            $coils = $mat['coils'];
 
             $seen = [];
             $unique_coils = [];
@@ -2624,6 +2802,7 @@ class New_ros extends Admin_Controller
         echo json_encode([
             'status'           => 1,
             'header'           => $header,
+            'packing_validation' => $packing,
             'materials'        => $materials,
             'others'           => $others,
             'loi'              => $loi,

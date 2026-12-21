@@ -159,11 +159,18 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
             <form id="formSpk">
                 <input type="hidden" name="mode" value="<?= $mode ?>">
                 <?php if ($is_edit): ?>
-                    <input type="hidden" name="spk_no" value="<?= htmlspecialchars((string) $spk_no) ?>">
+                    <input type="hidden" id="spk_no" name="spk_no" value="<?= htmlspecialchars((string) $spk_no, ENT_QUOTES, 'UTF-8') ?>">
                 <?php endif; ?>
 
                 <!-- Header Fields -->
                 <div class="row g-3 mb-4">
+                    <?php if ($is_add): ?>
+                        <div class="col-md-3">
+                            <label class="form-label" for="spk_no">SPK No <span class="text-danger">*</span></label>
+                            <input type="text" id="spk_no" name="spk_no" class="form-control" maxlength="30"
+                                placeholder="Enter SPK No" required>
+                        </div>
+                    <?php endif; ?>
                     <div class="col-md-3">
                         <label class="form-label">SPK Date <span class="text-danger">*</span></label>
                         <input type="text" id="tgl_spk" name="tgl_spk" class="form-control"
@@ -180,7 +187,7 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
                         <input type="hidden" id="shift_ids" name="shift_ids" value="<?= htmlspecialchars((string) $shift_ids) ?>">
                         <input type="hidden" id="shift_names" name="shift_names" value="<?= htmlspecialchars((string) $shift_names) ?>">
                     </div>
-                    <div class="col-md-3">
+                    <div class="<?= $is_add ? 'col-md-12' : 'col-md-3' ?>">
                         <label class="form-label">Notes</label>
                         <textarea id="catatan" name="catatan" class="form-control" rows="1"
                             placeholder="Additional notes (optional)"><?= htmlspecialchars((string) $catatan) ?></textarea>
@@ -217,7 +224,7 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
 <script>
     const BASE_URL = siteurl + active_controller;
     const MODE = '<?= $mode ?>';
-    const EXISTING_DETAILS = <?= json_encode($details ?: []) ?>;
+    const EXISTING_DETAILS = <?= json_encode($details ?: [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     const EXISTING_SHIFT_IDS = '<?= addslashes((string) $shift_ids) ?>';
 
     let lineCounter = 0;
@@ -358,10 +365,15 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
                            value="${totalWeight ? parseFloat(totalWeight).toFixed(2) : '0.00'}">
                     <div class="weight-warning" id="weight_warn_${idx}" style="display:none; font-size: 11px; color: #dc3545;">Weight/Unit not set</div>
                 </div>
+                <div class="col-12">
+                    <label class="form-label" for="notes_${idx}">Notes</label>
+                    <textarea class="form-control" id="notes_${idx}" rows="2" placeholder="Product notes (optional)"></textarea>
+                </div>
             </div>
         </div>`;
 
         $('#product-lines-container').append(html);
+        $('#notes_' + idx).val(detail.notes || '');
         initProdukSelect2(idx);
         bindLineEvents(idx);
         renumberLines();
@@ -534,6 +546,11 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
         var isValid = true;
         var products = [];
 
+        if (MODE === 'add' && !$('#spk_no').val().trim()) {
+            markInvalid('#spk_no', 'SPK No is required.');
+            isValid = false;
+        }
+
         // Validate date
         if (!$('#tgl_spk').val()) {
             markInvalid('#tgl_spk', 'SPK Date is required.');
@@ -588,7 +605,8 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
                 no_uniq_id: null,
                 target_qty: targetQty,
                 berat_per_unit: beratPerUnit,
-                total_weight: totalWeight
+                total_weight: totalWeight,
+                notes: $('#notes_' + idx).val()
             });
         });
 
@@ -614,6 +632,7 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
 
             var formData = {
                 mode: MODE,
+                spk_no: $('#spk_no').val().trim(),
                 tgl_spk: $('#tgl_spk').val(),
                 due_date: $('#due_date').val(),
                 shift_ids: $('#shift_ids').val(),
@@ -621,9 +640,6 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
                 catatan: $('#catatan').val(),
                 products: products
             };
-            if (MODE === 'edit') {
-                formData.spk_no = '<?= htmlspecialchars((string) $spk_no) ?>';
-            }
 
             $.ajax({
                 url: BASE_URL + '/save',

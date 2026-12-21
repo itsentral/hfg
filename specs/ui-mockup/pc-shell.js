@@ -151,7 +151,7 @@
       if (m.onSave && m.onSave() === false) return;
       if (page.noSave) PC.save(); else markDirty(true);
       modal = null; render();
-      dialog({ icon: "success", title: "Success", text: m.doneMsg || "Data berhasil disimpan." });
+      dialog({ icon: "success", title: "Success", text: m.doneMsg || "Data berhasil disimpan.", timer: m.doneTimer });
     });
   }
 

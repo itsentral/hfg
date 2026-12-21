@@ -138,7 +138,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                     <!-- Compact Inline Scan No. Pack Bar (Paling atas di HP/Tablet, Kanan di Desktop) -->
                     <div class="input-group input-group-sm order-1 order-md-2 scan-bar-group">
                         <span class="input-group-text bg-light text-primary"><i class="fa fa-qrcode"></i></span>
-                        <input type="text" id="scan-pack-input" class="form-control fw-semibold" placeholder="Scan / Ketik No. Pack..." autocomplete="off" enterkeyhint="search">
+                        <input type="text" id="scan-pack-input" class="form-control fw-semibold" placeholder="Scan No. Pack / Kode Internal..." autocomplete="off" enterkeyhint="search">
                         <button class="btn btn-primary fw-semibold" type="button" id="btn-submit-scan">
                             <i class="fa fa-search me-1"></i> Scan
                         </button>
@@ -565,7 +565,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
 
             Swal.fire({
                 title: 'Memeriksa Pack...',
-                text: 'Validating Pack No. in WRH. Production 1 (PRO)...',
+                text: 'Validating Pack No. or Internal Code in WRH. Production 1 (PRO)...',
                 allowOutsideClick: false,
                 didOpen: function() {
                     Swal.showLoading();

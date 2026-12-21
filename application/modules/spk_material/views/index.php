@@ -187,11 +187,11 @@ $ENABLE_VIEW   = has_permission('Spk_Material.View');
         // RELEASE SPK BUTTON
         // ---------------------------------------------------------------
         $(document).on('click', '.btn-release-spk', function() {
-            var spkNo = $(this).data('spk');
+            var spkNo = $(this).attr('data-spk');
             if (!spkNo) return;
 
             Swal.fire({
-                title: 'Release SPK ' + spkNo + '?',
+                titleText: 'Release SPK ' + spkNo + '?',
                 text: 'Once its status is Released, this SPK will be forwarded to the Warehouse (Request List) and a Production Report can be created.',
                 icon: 'question',
                 showCancelButton: true,

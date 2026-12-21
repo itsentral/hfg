@@ -11,24 +11,13 @@
 // Business Logic Helpers (extracted from controller save(), update_status(), print_pdf())
 // ---------------------------------------------------------------
 
-const ALL_STATUSES = ['Material Requested', 'Material Confirmed', 'Released', 'Cancelled'];
-const EDITABLE_STATUSES = ['Material Requested', 'Material Confirmed'];
+const ALL_STATUSES = ['Material Requested', 'Material On Load', 'Material Confirmed', 'Released', 'Cancelled'];
+const EDITABLE_STATUSES = ['Material Requested', 'Material On Load', 'Material Confirmed'];
 const TERMINAL_STATUSES = ['Released', 'Cancelled'];
 const ALLOWED_TRANSITIONS = {
   'Material Requested': ['Material Confirmed', 'Cancelled'],
   'Material Confirmed': ['Released', 'Cancelled'],
 };
-
-/**
- * Generate SPK number based on current month/year and last counter.
- * Mirrors Spk_material_model::generate_spk_no()
- */
-function generateSpkNo(year, month, lastCounter) {
-  const mm = String(month).padStart(2, '0');
-  const nextCounter = (lastCounter || 0) + 1;
-  const xxxx = String(nextCounter).padStart(4, '0');
-  return `SPK-${year}${mm}-${xxxx}`;
-}
 
 /**
  * Validate product lines for SPK creation/update.
@@ -91,7 +80,12 @@ function validateProducts(products, hasBom) {
  * Simulate SPK creation flow (trans_start → inserts → trans_complete).
  * Returns created entities or error.
  */
-function createSpk({ tgl_spk, catatan, products, hasBom, getBomDetails, userId, datetime }) {
+function createSpk({ spk_no, existingSpks = [], tgl_spk, catatan, products, hasBom, getBomDetails, userId, datetime }) {
+  const spkNo = (spk_no || '').trim();
+  if (!spkNo || spkNo.length > 30) return { success: false, message: 'SPK No. is required and must be at most 30 characters.' };
+  if (existingSpks.some(row => row.spk_no.toUpperCase() === spkNo.toUpperCase())) {
+    return { success: false, message: 'SPK No. is already in use.' };
+  }
   // Validate
   const validation = validateProducts(products, hasBom);
   if (!validation.valid) {
@@ -99,17 +93,12 @@ function createSpk({ tgl_spk, catatan, products, hasBom, getBomDetails, userId, 
   }
 
   // Simulate transaction
-  const spkNo = generateSpkNo(
-    new Date(datetime).getFullYear(),
-    new Date(datetime).getMonth() + 1,
-    0
-  );
-
   const header = {
     spk_no: spkNo,
     tgl_spk,
     catatan: catatan || '',
     status: 'Material Requested',
+    is_delete: 0,
     created_by: userId,
     created_at: datetime,
   };
@@ -290,6 +279,7 @@ describe('SPK Material - Integration Tests', () => {
     it('should create SPK header, details, and warehouse requests atomically', () => {
       // Validates: Requirements 6.2, 6.3
       const result = createSpk({
+        spk_no: 'SPK/PPIC/001',
         tgl_spk: '2024-06-15',
         catatan: 'Test SPK creation',
         products: [VALID_PRODUCT_1, VALID_PRODUCT_2],
@@ -301,7 +291,7 @@ describe('SPK Material - Integration Tests', () => {
 
       // SPK creation succeeds
       expect(result.success).toBe(true);
-      expect(result.spkNo).toMatch(/^SPK-\d{6}-\d{4}$/);
+      expect(result.spkNo).toBe('SPK/PPIC/001');
 
       // Header created correctly
       expect(result.header.spk_no).toBe(result.spkNo);
@@ -323,9 +313,27 @@ describe('SPK Material - Integration Tests', () => {
       expect(result.warehouseRequests[1].header.spk_no).toBe(result.spkNo);
     });
 
+    it.each([
+      { status: 'Material Requested', is_delete: 0 },
+      { status: 'Material On Load', is_delete: 0 },
+      { status: 'Material Confirmed', is_delete: 0 },
+      { status: 'Released', is_delete: 0 },
+      { status: 'Cancelled', is_delete: 0 },
+      { status: 'Material Requested', is_delete: 1 }
+    ])('should reject numbers reserved by $status with is_delete=$is_delete', (record) => {
+      const result = createSpk({ spk_no: 'spk/ppic/001', existingSpks: [{ spk_no: 'SPK/PPIC/001', ...record }] });
+      expect(result.success).toBe(false);
+      expect(result.message).toBe('SPK No. is already in use.');
+    });
+
+    it('should reject a blank SPK number', () => {
+      expect(createSpk({ spk_no: ' ' }).success).toBe(false);
+    });
+
     it('should calculate correct qty_needed for warehouse request (BOM qty × target_qty)', () => {
       // Validates: Requirements 6.3
       const result = createSpk({
+        spk_no: 'SPK/PPIC/001',
         tgl_spk: '2024-06-15',
         catatan: '',
         products: [VALID_PRODUCT_1, VALID_PRODUCT_2],
@@ -359,6 +367,7 @@ describe('SPK Material - Integration Tests', () => {
     it('should set initial status to "Material Requested"', () => {
       // Validates: Requirements 6.2 (status awal)
       const result = createSpk({
+        spk_no: 'SPK/PPIC/001',
         tgl_spk: '2024-06-15',
         catatan: '',
         products: [VALID_PRODUCT_1],
@@ -381,6 +390,7 @@ describe('SPK Material - Integration Tests', () => {
       };
 
       const result = createSpk({
+        spk_no: 'SPK/PPIC/001',
         tgl_spk: '2024-06-15',
         catatan: '',
         products: [VALID_PRODUCT_1, noBomProduct],
@@ -398,6 +408,7 @@ describe('SPK Material - Integration Tests', () => {
     it('should generate warehouse request with correct product-material mapping', () => {
       // Validates: Requirements 6.3 - referensi nomor SPK dan material per produk
       const result = createSpk({
+        spk_no: 'SPK/PPIC/001',
         tgl_spk: '2024-06-15',
         catatan: '',
         products: [VALID_PRODUCT_1],
@@ -432,11 +443,11 @@ describe('SPK Material - Integration Tests', () => {
 
   describe('Update SPK on Editable Status', () => {
 
-    it('should allow update when status is "Material Requested"', () => {
+    it.each(['Material Requested', 'Material On Load'])('should allow update when status is "%s"', (currentStatus) => {
       // Validates: Requirements 8.7
       const result = updateSpk({
         spk_no: 'SPK-202406-0001',
-        currentStatus: 'Material Requested',
+        currentStatus,
         tgl_spk: '2024-06-16',
         catatan: 'Updated notes',
         products: [VALID_PRODUCT_2],
@@ -705,6 +716,7 @@ describe('SPK Material - Integration Tests', () => {
     it('should support create → confirm → release lifecycle', () => {
       // Create SPK
       const createResult = createSpk({
+        spk_no: 'SPK/PPIC/001',
         tgl_spk: '2024-06-15',
         catatan: 'Full lifecycle test',
         products: [VALID_PRODUCT_1],

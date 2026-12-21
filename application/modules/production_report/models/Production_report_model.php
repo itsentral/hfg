@@ -46,6 +46,7 @@ class Production_report_model extends CI_Model
              WHERE d2.spk_no = h.spk_no ORDER BY pr.id DESC LIMIT 1) AS report_status_draft
         ', false);
         $this->db->from('tr_spk_material_header h');
+        $this->db->where('h.is_delete', 0);
         $this->db->join('tr_spk_material_detail d', 'd.spk_no = h.spk_no', 'left');
         $this->db->where("(
             h.status = 'Released'
@@ -78,8 +79,11 @@ class Production_report_model extends CI_Model
         return $rows;
     }
 
-    public function get_spk_header($spk_no)
+    public function get_spk_header($spk_no, $include_deleted = false)
     {
+        if (!$include_deleted) {
+            $this->db->where('is_delete', 0);
+        }
         $header = $this->db->where('spk_no', $spk_no)->get('tr_spk_material_header')->row_array();
         if ($header) {
             $first_detail = $this->db->where('spk_no', $spk_no)->order_by('urut', 'ASC')->get('tr_spk_material_detail')->row_array();
@@ -513,10 +517,11 @@ class Production_report_model extends CI_Model
         }
         if (!empty($header_data['id_tr_spk_detail'])) {
             // Serialisasikan finalisasi/edit untuk SPK yang sama.
-            $this->db->query(
-                'SELECT h.spk_no FROM tr_spk_material_header h JOIN tr_spk_material_detail d ON d.spk_no = h.spk_no WHERE d.id = ? FOR UPDATE',
+            $activeSpk = $this->db->query(
+                'SELECT h.spk_no FROM tr_spk_material_header h JOIN tr_spk_material_detail d ON d.spk_no = h.spk_no WHERE d.id = ? AND h.is_delete = 0 FOR UPDATE',
                 [$header_data['id_tr_spk_detail']]
             )->row_array();
+            if (!$activeSpk) throw new RuntimeException('The SPK is no longer active.');
         }
 
         // 1. Tentukan fallback Varian BOM dari SPK untuk Stok Bebas & KW2 (FR-48, FR-74)
@@ -2181,7 +2186,7 @@ class Production_report_model extends CI_Model
         }
 
         $spk_detail = $this->db->where('id', $header['id_tr_spk_detail'])->get('tr_spk_material_detail')->row_array();
-        $spk_header = $spk_detail ? $this->get_spk_header($spk_detail['spk_no']) : null;
+        $spk_header = $spk_detail ? $this->get_spk_header($spk_detail['spk_no'], true) : null;
         $mesin = $this->db->where('id', $header['id_asset_machine'])->get('asset')->row_array();
 
         return [
