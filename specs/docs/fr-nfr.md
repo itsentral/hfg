@@ -96,6 +96,17 @@ mock-up sheet with explicit input/database/formula concepts per column.
     (`id_tr_spk_detail`) kini bagian in-scope dari data model Modul Produksi, dan memberi dasar
     field-level untuk NFR-02 (traceability ke SPK sumber) yang sebelumnya hanya prosa. Lihat
     FR-25 (baru) untuk fakta field-level ini.
+  - **Penyesuaian 2026-12-21 (permintaan user).** Form Add dan Edit SPK Material menyediakan
+    field Notes opsional per produk, disimpan pada `tr_spk_material_detail.notes` (`TEXT NULL`).
+    Tombol Edit di index SPK Material tersedia bagi pengguna dengan izin `Spk_Material.Manage`
+    selama status SPK termasuk Material Requested, Material On Load, atau Material Confirmed.
+    No. SPK (`spk_no`) diisi manual saat Add, wajib unik termasuk nomor SPK Cancelled dan
+    soft-deleted (keputusan akhir user 2026-12-21). `tr_spk_material_header.is_delete`
+    (`TINYINT(1) NOT NULL DEFAULT 0`) menandai soft delete. Daftar dan transaksi aktif hanya
+    memakai `is_delete = 0`, tanpa tombol Delete.
+    Pada Request List, scan No. Pack atau Kode Internal mencari pack aktif dari PRO;
+    konfirmasi memindahkan seluruh coil dalam pack ke PRT. Warehouse index menampilkan daftar
+    Kode Internal (`kode_internal`) per pack di tab Production, Slitting, dan History Per Days.
 - **KW 2 Internal/Supplier, Scrap 7-kategori, breakdown HPP granular, dimensi mesin & employee —
   RESOLVED 2026-09-22.** `input/Rev.1 erd.drawio produksi.drawio` mengonfirmasi field-level baru
   yang belum tercatat di FR/NFR sebelumnya (lihat FR-26 s.d. FR-30 baru di bawah): split field KW
@@ -411,6 +422,9 @@ Aktor setiap master ditetapkan user 2026-10-07 (open question 10) dan tercatat d
   catatan sheet Ide E9–E11). **Berat per Pcs tidak disimpan di produk**: = Berat/Meter varian
   BOM × Panjang produk (FR-46). Contoh user: Produk 1 panjang 6 m; material A 1 kg/m → 6 kg,
   material B 1,3 kg/m → 7,8 kg.
+  Penyesuaian 2026-12-21: Product Master menampilkan notifikasi duplikasi `code` atau `nama`
+  sebelum Save, mengecualikan record sendiri dan produk yang sudah dihapus. Notifikasi sukses
+  Add/Edit/Delete tertutup otomatis dengan timer.
 - **FR-38** — Master Material menyimpan Metal Type, Slitted/Non Slit, Boron/Non Boron, Material
   Name, Width, Thickness, dan **Berat/Meter (kg/m)**. Berat/Meter ditambahkan ke master karena
   dibutuhkan untuk konversi biaya dari Rp/Kg ke Rp/meter (catatan sheet Simulasi Program, I10),
@@ -436,6 +450,8 @@ Aktor setiap master ditetapkan user 2026-10-07 (open question 10) dan tercatat d
   "kuncinya pasangan produk dan no_uniq_id jadi aman"). `ms_bom_header.varian_type` dan `is_default` hanya kolom kompatibilitas (diisi
   `no_uniq_id` baris pertama oleh kode) dan **tidak dipakai SPK maupun laporan**. _Keputusan sementara 2026-10-26 yang memakai
   `varian_type` sebagai identitas varian digantikan oleh ketentuan ini._
+  Penyesuaian 2026-12-21: tombol Sync Product Names menyesuaikan `ms_bom_header.nm_produk`
+  dengan `product_lvl_4.nama` berdasarkan `id_produk = code_lv4` untuk BOM aktif.
 - **FR-42** — Flow Process & Cycletime: per proses menyimpan Costcentre/Area, Process Name,
   Machine, **Cycletime (menit per meter)**, Man Power (jumlah orang), dan **Man Hour = Cycletime
   × Man Power ÷ 60** (jam per meter). **Total Man Hour** = jumlah Man Hour seluruh proses pada

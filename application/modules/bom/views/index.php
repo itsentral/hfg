@@ -18,9 +18,14 @@
         <h5 class="mb-0 fw-bold text-dark">
             <i class="fa fa-sitemap text-primary me-2"></i> Daftar BOM (Bill of Material)
         </h5>
-        <a href="<?= base_url('bom/add') ?>" class="btn btn-success">
-            <i class="fa fa-plus me-1"></i> Create New BOM
-        </a>
+        <div class="d-flex gap-2 flex-wrap">
+            <button type="button" id="btn-sync-product-names" class="btn btn-primary">
+                <i class="fa fa-sync me-1"></i> Sync Product Names
+            </button>
+            <a href="<?= base_url('bom/add') ?>" class="btn btn-success">
+                <i class="fa fa-plus me-1"></i> Create New BOM
+            </a>
+        </div>
     </div>
     <div class="card-body">
         <div class="table-responsive">
@@ -65,6 +70,35 @@ $(document).ready(function () {
             type: 'POST',
             cache: false
         }
+    });
+
+    $('#btn-sync-product-names').on('click', function () {
+        var $button = $(this);
+        Swal.fire({
+            title: 'Sync Product Names?',
+            text: 'Update the product names in all active BOMs to match Product Master.',
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, Sync'
+        }).then(function(result) {
+            if (!result.isConfirmed) return;
+            $button.prop('disabled', true);
+            $.ajax({
+                url: siteurl + 'bom/sync_product_names',
+                type: 'POST',
+                dataType: 'json',
+                success: function(res) {
+                    if (res.success) {
+                        Swal.fire({icon: 'success', title: 'Success', text: res.message, timer: 1500, showConfirmButton: false});
+                        $('#tbl-bom').DataTable().ajax.reload(null, false);
+                    } else {
+                        Swal.fire('Failed', res.message, 'error');
+                    }
+                },
+                error: function() { Swal.fire('Error', 'Failed to synchronize product names.', 'error'); },
+                complete: function() { $button.prop('disabled', false); }
+            });
+        });
     });
 
     // Delete BOM

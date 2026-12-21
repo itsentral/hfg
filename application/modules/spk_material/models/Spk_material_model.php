@@ -100,7 +100,7 @@ class Spk_material_model extends BF_Model
      */
     public function update_spk_header($spk_no, $data)
     {
-        $this->db->where('spk_no', $spk_no);
+        $this->db->where('spk_no', $spk_no)->where('is_delete', 0);
         return $this->db->update('tr_spk_material_header', $data);
     }
 
@@ -125,7 +125,13 @@ class Spk_material_model extends BF_Model
      */
     public function get_spk($spk_no)
     {
-        return $this->db->where('spk_no', $spk_no)->get('tr_spk_material_header')->row_array();
+        return $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->get('tr_spk_material_header')->row_array();
+    }
+
+    /** Nomor SPK tetap terpakai walaupun dokumen dibatalkan atau dihapus. */
+    public function spk_number_exists($spk_no)
+    {
+        return $this->db->where('spk_no', $spk_no)->count_all_results('tr_spk_material_header') > 0;
     }
 
     /**
@@ -142,6 +148,7 @@ class Spk_material_model extends BF_Model
             ->from('tr_spk_material_header h')
             ->join('users u', 'u.id_user = h.created_by', 'left')
             ->where('h.spk_no', $spk_no)
+            ->where('h.is_delete', 0)
             ->get()
             ->row_array();
     }
@@ -361,7 +368,7 @@ class Spk_material_model extends BF_Model
      */
     public function update_spk_status($spk_no, $data)
     {
-        $this->db->where('spk_no', $spk_no);
+        $this->db->where('spk_no', $spk_no)->where('is_delete', 0);
         return $this->db->update('tr_spk_material_header', $data);
     }
 
@@ -373,7 +380,7 @@ class Spk_material_model extends BF_Model
      */
     public function get_spk_status($spk_no)
     {
-        $row = $this->db->select('status')->where('spk_no', $spk_no)->get('tr_spk_material_header')->row();
+        $row = $this->db->select('status')->where('spk_no', $spk_no)->where('is_delete', 0)->get('tr_spk_material_header')->row();
         return $row ? $row->status : null;
     }
 
@@ -400,7 +407,7 @@ class Spk_material_model extends BF_Model
         $this->db->trans_begin();
 
         $old = $this->db->query(
-            "SELECT * FROM tr_spk_material_header WHERE spk_no = ? LIMIT 1 FOR UPDATE",
+            "SELECT * FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 LIMIT 1 FOR UPDATE",
             [$spk_no]
         )->row_array();
 
@@ -425,7 +432,7 @@ class Spk_material_model extends BF_Model
             'updated_at' => $now,
         ];
 
-        $this->db->where('spk_no', $spk_no)->update('tr_spk_material_header', $update_data);
+        $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->update('tr_spk_material_header', $update_data);
 
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
@@ -465,7 +472,7 @@ class Spk_material_model extends BF_Model
                         WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
                     ) THEN 1 ELSE 0 END) as closed_count,
                     SUM(CASE WHEN h.status IN ('Material Requested', 'Material On Load', 'Material Confirmed', 'Released') THEN 1 ELSE 0 END) as all_count
-                FROM tr_spk_material_header h";
+                FROM tr_spk_material_header h WHERE h.is_delete = 0";
         $row = $this->db->query($sql)->row_array();
 
         return [
@@ -499,6 +506,7 @@ class Spk_material_model extends BF_Model
              ORDER BY pr.id DESC LIMIT 1) as pr_status_draft
         ", false);
         $this->db->from('tr_spk_material_header h');
+        $this->db->where('h.is_delete', 0);
 
         if ($status_filter === 'released') {
             $this->db->where('h.status', 'Released');
@@ -545,6 +553,7 @@ class Spk_material_model extends BF_Model
     public function count_spk_filtered($search, $status_filter = 'waiting')
     {
         $this->db->from('tr_spk_material_header h');
+        $this->db->where('h.is_delete', 0);
 
         if ($status_filter === 'released') {
             $this->db->where('h.status', 'Released');

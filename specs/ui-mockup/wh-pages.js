@@ -84,10 +84,12 @@
   }
 
   /* ======================= 2. Stock Gudang Coil (warehouse/index) ======================= */
-  const packRows = (list) => list.map((p, i) => `<tr><td>${i + 1}</td><td>${pill(p.code)}</td><td>${matsCell(p.mats)}</td><td class="ap-r">${p.roll}</td><td class="ap-r">${num(p.nw)}</td><td class="ap-r">${num(p.nwRoll)}</td><td class="ap-r">${num(p.gw)}</td><td class="ap-r">${num(p.gwRoll)}</td>
+  const packCodes = (p) => [...new Set(p.coils.map((c) => c.kode_internal).filter(Boolean))].sort();
+  const packCodesCell = (p) => packCodes(p).map(esc).join("<br>") || "-";
+  const packRows = (list) => list.map((p, i) => `<tr><td>${i + 1}</td><td>${pill(p.code)}</td><td>${matsCell(p.mats)}</td><td>${packCodesCell(p)}</td><td class="ap-r">${p.roll}</td><td class="ap-r">${num(p.nw)}</td><td class="ap-r">${num(p.nwRoll)}</td><td class="ap-r">${num(p.gw)}</td><td class="ap-r">${num(p.gwRoll)}</td>
     <td class="ap-act ap-act-nowrap">${btn("info", "qr", p.code, "&#9638;", ' title="QR Code Pack"')}${btn("light", "pack", p.code, "&#128065;", ' title="Pack Detail" style="border:1px solid #0d6efd;color:#0d6efd"')}</td></tr>`).join("");
-  const PACKH = ["No", "Pack Code", "Nama Material", "Roll", "Net Weight Total", "Net Weight Per Roll", "Gross Weight Total", "Gross Weight Per Roll", "Action"];
-  const qfilter = (list, q) => (q ? list.filter((p) => (p.code + " " + p.mats.map(mn).join(" ")).toLowerCase().includes(q.toLowerCase())) : list);
+  const PACKH = ["No", "Pack Code", "Nama Material", "Kode Internal", "Roll", "Net Weight Total", "Net Weight Per Roll", "Gross Weight Total", "Gross Weight Per Roll", "Action"];
+  const qfilter = (list, q) => (q ? list.filter((p) => (p.code + " " + p.mats.map(mn).join(" ") + " " + packCodes(p).join(" ")).toLowerCase().includes(q.toLowerCase())) : list);
   function packModal(code) {
     const cs = S().coils.filter((c) => c.pack === code);
     openModal({ title: "Pack Detail — " + code, size: "lg", hdr: "info", body: () => tbl(["No", "Nama Material", "No. Coil", "Kode Internal", "Net Weight", "Gross Weight", "Length", "Type"],
@@ -105,14 +107,14 @@
         const l = u.hshown ? qfilter(W.packs().filter((p) => p.gudang !== "PRT" && (!u.hgud || p.gudang === u.hgud)), u.hq) : [];
         return `${nav}${card("History Per Days", `<div class="cl-tools"><label>As of Date : <input class="ap-in" type="date" data-u="hdate" value="${esc(u.hdate)}"></label><label>Gudang : <select class="ap-sel ap-in" data-u="hgud"><option value="">-- All --</option><option value="PRO"${u.hgud === "PRO" ? " selected" : ""}>Production</option><option value="SLI"${u.hgud === "SLI" ? " selected" : ""}>Slitting</option></select></label>
           <button type="button" class="ap-btn ap-btn--sm ap-btn--primary" data-act="show">Show</button><button type="button" class="ap-btn ap-btn--sm ap-btn--secondary" data-act="reset">Reset</button>${u.hshown ? '<button type="button" class="ap-btn ap-btn--sm ap-btn--success" data-act="xl">Excel</button>' : ""}
-          <input class="ap-in" data-u="hq" placeholder="Filter pack / material..." value="${esc(u.hq)}"></div>` +
-          tbl(["No", "Pack Code", "Nama Material", "Roll", "Net Weight Total", "Net Weight Per Roll", "Gross Weight Total", "Gross Weight Per Roll", "Kode Gudang", "Status"],
-            l.map((p, i) => `<tr><td>${i + 1}</td><td>${pill(p.code)}</td><td>${matsCell(p.mats)}</td><td class="ap-r">${p.roll}</td><td class="ap-r">${num(p.nw)}</td><td class="ap-r">${num(p.nwRoll)}</td><td class="ap-r">${num(p.gw)}</td><td class="ap-r">${num(p.gwRoll)}</td><td>${p.gudang}</td><td>${lab("IN")}</td></tr>`).join(""),
+          <input class="ap-in" data-u="hq" placeholder="Filter pack / material / internal code..." value="${esc(u.hq)}"></div>` +
+          tbl(["No", "Pack Code", "Nama Material", "Kode Internal", "Roll", "Net Weight Total", "Net Weight Per Roll", "Gross Weight Total", "Gross Weight Per Roll", "Kode Gudang", "Status"],
+            l.map((p, i) => `<tr><td>${i + 1}</td><td>${pill(p.code)}</td><td>${matsCell(p.mats)}</td><td>${packCodesCell(p)}</td><td class="ap-r">${p.roll}</td><td class="ap-r">${num(p.nw)}</td><td class="ap-r">${num(p.nwRoll)}</td><td class="ap-r">${num(p.gw)}</td><td class="ap-r">${num(p.gwRoll)}</td><td>${p.gudang}</td><td>${lab("IN")}</td></tr>`).join(""),
             u.hshown ? "No data available for this date." : "Select a date then click Show"))}
           <p class="note">Mockup: posisi per tanggal memakai data stok saat ini (tidak menghitung mundur dari riwayat transaksi). Query sebenarnya: warehouse/get_packs_perday.</p>`;
       }
       const kd = tab === "pro" ? "PRO" : "SLI", l = qfilter(W.packs(kd), u.q);
-      return `${nav}${card(tab === "pro" ? "Production Warehouse" : "Slitting Warehouse", search("q", "Search pack / material...") + tbl(PACKH, packRows(l), "No pack data available."))}
+      return `${nav}${card(tab === "pro" ? "Production Warehouse" : "Slitting Warehouse", search("q", "Search pack / material / internal code...") + tbl(PACKH, packRows(l), "No pack data available."))}
         <p class="note">Tombol QR menampilkan kode QR pack untuk label; Detail menampilkan coil di dalam pack (No. Coil, Kode Internal, berat, panjang, Baby/Normal). Stok coil yang pindah gudang lewat Request List dilihat di menu Stock From Warehouse.</p>`;
     },
     act: {

@@ -100,6 +100,31 @@ class Bom_model extends CI_Model
             ->get('ms_bom_header')->row();
     }
 
+    /** Sinkronkan nama BOM aktif berdasarkan kode Level 4 master produk. */
+    public function sync_product_names()
+    {
+        $this->db->trans_begin();
+        $rows = $this->db->query("SELECT h.*, p.nama AS master_nama
+            FROM ms_bom_header h
+            JOIN product_lvl_4 p ON p.code_lv4 = h.id_produk
+            WHERE h.is_delete = 0 AND p.category = 'product' AND p.deleted_date IS NULL
+              AND TRIM(p.nama) <> '' AND NOT (BINARY h.nm_produk <=> BINARY p.nama)
+            FOR UPDATE")->result_array();
+        $changes = [];
+        foreach ($rows as $row) {
+            $update = ['nm_produk' => $row['master_nama'], 'updated_at' => date('Y-m-d H:i:s')];
+            unset($row['master_nama']);
+            $this->db->where('id', $row['id'])->update('ms_bom_header', $update);
+            $changes[] = ['old' => $row, 'new' => array_merge($row, $update)];
+        }
+        if ($this->db->trans_status() === false) {
+            $this->db->trans_rollback();
+            return false;
+        }
+        $this->db->trans_commit();
+        return $changes;
+    }
+
     /** Ambil detail BOM (hanya yang belum dihapus) dengan join spesifikasi material */
     public function get_bom_details($id_bom)
     {

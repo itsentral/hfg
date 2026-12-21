@@ -194,7 +194,8 @@ class Product_master extends Admin_Controller
 
   public function add($id = null)
   {
-    if (empty($id)) {
+    $postedId = $this->input->post('id');
+    if (empty($id) && empty($postedId)) {
       $this->auth->restrict($this->addPermission);
     } else {
       $this->auth->restrict($this->managePermission);
@@ -210,7 +211,7 @@ class Product_master extends Admin_Controller
       $code_lv3   = $post['code_lv3'];
       $code_lv4   = (!empty($id)) ? $post['code_lv4'] : $generate_id;
       $status     = (!empty($id)) ? $post['status'] : 1;
-      $nama       = $post['nama'];
+      $nama       = trim((string) $post['nama']);
       $retail     = $post['retail'];
       $code       = $post['code'];
       $trade_name = $post['trade_name'];
@@ -252,18 +253,8 @@ class Product_master extends Admin_Controller
       $code = trim((string) $code);
       if ($code === '') {
         $errors[] = 'Product Code is required.';
-      } else {
-        $this->db->where('category', 'product')
-          ->where('deleted_date IS NULL', null, false)
-          ->where('code', $code);
-        if (!empty($id)) {
-          $this->db->where('id !=', $id);
-        }
-        $dupe = $this->db->get('product_lvl_4')->row();
-        if (!empty($dupe)) {
-          $errors[] = 'Product Code ' . $code . ' is already used by another product (' . $dupe->code_lv4 . ').';
-        }
       }
+      $errors = array_merge($errors, array_values($this->duplicate_product_errors($code, $nama, $id)));
       foreach (['Length' => $panjang, 'Thickness' => $tebal, 'Width' => $wide] as $nama_field => $nilai_field) {
         if ($nilai_field !== '' && $nilai_field !== null && (!is_numeric($nilai_field) || $nilai_field < 0)) {
           $errors[] = $nama_field . ' must be a number greater than or equal to 0.';
@@ -393,6 +384,42 @@ class Product_master extends Admin_Controller
       $this->template->set($data);
       $this->template->render('add');
     }
+  }
+
+  public function check_duplicates()
+  {
+    $id = $this->input->post('id');
+    $this->auth->restrict(empty($id) ? $this->addPermission : $this->managePermission);
+
+    $errors = $this->duplicate_product_errors(
+      trim((string) $this->input->post('code')),
+      trim((string) $this->input->post('nama')),
+      $id
+    );
+
+    echo json_encode(['errors' => (object) $errors]);
+  }
+
+  private function duplicate_product_errors($code, $nama, $id)
+  {
+    $errors = [];
+    foreach (['code' => $code, 'nama' => $nama] as $field => $value) {
+      if ($value === '') {
+        continue;
+      }
+      $this->db->select('code_lv4, nama')->where('category', 'product')
+        ->where('deleted_date IS NULL', null, false)
+        ->where('UPPER(TRIM(' . $field . ')) = UPPER(' . $this->db->escape($value) . ')', null, false);
+      if (!empty($id)) {
+        $this->db->where('id !=', $id);
+      }
+      $duplicate = $this->db->limit(1)->get('product_lvl_4')->row();
+      if ($duplicate) {
+        $label = $field === 'code' ? 'Product Code' : 'Product Name';
+        $errors[$field] = $label . ' is already used by ' . $duplicate->code_lv4 . ' (' . $duplicate->nama . ').';
+      }
+    }
+    return $errors;
   }
 
   public function delete()

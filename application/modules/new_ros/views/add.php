@@ -1204,7 +1204,6 @@ $list_po_data = isset($list_po) ? $list_po : [];
         // RENDER TABEL COIL (terpisah)
         function renderCoilTable() {
             var html = '';
-            var hiddenHtml = ''; // hidden inputs untuk mother coils yang tidak ditampilkan
             var no = 1;
             var total = 0;
             var total_nw = 0;
@@ -1221,23 +1220,12 @@ $list_po_data = isset($list_po) ? $list_po : [];
                 var total_inv = parseFloat(m.total_nilai_inventory) || 0;
 
                 // Filter: tampilkan hanya coil yang bukan mother-with-baby
-                // Mother coil (is_baby_coil=0, qty_roll > 1) → hidden, tidak ditampilkan
+                // Mother coil tetap berada di materialsData untuk Save ROS.
                 var displayCoils = [];
                 $.each(m.coils, function(j, coil) {
                     var isMother = (!coil.is_baby_coil || parseInt(coil.is_baby_coil) === 0);
                     var qtyRoll = parseInt(coil.qty_roll) || 1;
-                    if (isMother && qtyRoll > 1) {
-                        // Mother coil yang punya baby → tidak ditampilkan, tapi tetap submit
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][no_coil]"       value="' + coil.no_coil + '">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][berat_bersih]"  value="' + coil.berat_bersih + '">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][berat_kotor]"   value="' + coil.berat_kotor + '">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][panjang]"       value="' + coil.panjang + '">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][bpm]" value="' + (coil.bpm || 0) + '">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][kode_internal]" value="' + (coil.kode_internal || '') + '">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][pack_no]" value="' + (coil.pack_no || '') + '">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][is_baby_coil]" value="0">';
-                        hiddenHtml += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][qty_roll]" value="' + qtyRoll + '">';
-                    } else {
+                    if (!(isMother && qtyRoll > 1)) {
                         displayCoils.push({coil: coil, origIdx: j});
                     }
                 });
@@ -1250,13 +1238,11 @@ $list_po_data = isset($list_po) ? $list_po : [];
 
                 $.each(displayCoils, function(dj, item) {
                     var coil = item.coil;
-                    var j = item.origIdx;
-
                     total_nw += parseFloat(coil.berat_bersih) || 0;
                     total_gw += parseFloat(coil.berat_kotor) || 0;
 
                     var packLabel = coil.pack_no ? '<span class="badge bg-info">' + coil.pack_no + '</span>' : '-';
-                    var babyLabel = coil.is_baby_coil ?
+                    var babyLabel = parseInt(coil.is_baby_coil) === 1 ?
                         '<span class="badge bg-warning text-dark" title="Baby coil dari ' + (coil.parent_no_coil || '') + '"><i class="fas fa-cut"></i></span>' : '-';
 
                     html += '<tr>';
@@ -1273,26 +1259,12 @@ $list_po_data = isset($list_po) ? $list_po : [];
                     html += '<td class="text-end">' + formatNum(coil.bpm || 0, 2) + '</td>';
                     html += '<td class="text-center">' + packLabel + '</td>';
                     html += '<td class="text-center">' + babyLabel + '</td>';
-
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][no_coil]"       value="' + coil.no_coil + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][berat_bersih]"  value="' + coil.berat_bersih + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][berat_kotor]"   value="' + coil.berat_kotor + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][panjang]"       value="' + coil.panjang + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][bpm]" value="' + (coil.bpm || 0) + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][kode_internal]" value="' + (coil.kode_internal || '') + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][pack_no]" value="' + (coil.pack_no || '') + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][is_baby_coil]" value="' + (coil.is_baby_coil || 0) + '">';
-                    html += '<input type="hidden" name="mat[' + i + '][coil][' + j + '][qty_roll]" value="' + (coil.qty_roll || 1) + '">';
-
                     html += '</tr>';
                     total++;
                 });
 
                 no++;
             });
-
-            // Append hidden inputs untuk mother coils yang tidak ditampilkan
-            html += hiddenHtml;
 
             if (!hasCoil) {
                 $('#coil_result_body').html('<tr id="tr_empty_coil"><td colspan="11" class="text-center text-muted py-2">No coil data yet.</td></tr>');
@@ -1482,6 +1454,7 @@ $list_po_data = isset($list_po) ? $list_po : [];
                         var val = parseInt($('#coil_count_' + i).val()) || 1;
                         if (val < 1) val = 1;
                         coilCounts.push({
+                            id_po_detail: m.id_po_detail,
                             nm_alias: m.nm_alias || m.nm_barang || '',
                             nm_barang: m.nm_barang || m.nm_alias || '',
                             count: val
@@ -1526,6 +1499,8 @@ $list_po_data = isset($list_po) ? $list_po : [];
             var formData = new FormData();
             formData.append('file_packing_list', fileInput.files[0]);
             formData.append('id_supplier', $('#id_supplier').val());
+            formData.append('no_po', $('#no_po').val());
+            formData.append('id_ros', $('#id_ros').val());
             formData.append('existing_coil_count', existingCoilCount);
 
             $.ajax({
@@ -1551,7 +1526,16 @@ $list_po_data = isset($list_po) ? $list_po : [];
                     } else if (res.status == 1) {
                         Swal.fire('Info', 'No coil data could be read from the file.', 'info');
                     } else {
-                        Swal.fire('Failed', res.msg, 'error');
+                        if (res.errors && res.errors.length) {
+                            Swal.fire({
+                                title: res.msg || 'Invalid packing list',
+                                html: packingErrorsHtml(res.errors),
+                                icon: 'error',
+                                width: 700
+                            });
+                        } else {
+                            Swal.fire('Failed', res.msg, 'error');
+                        }
                     }
                 },
                 error: function() {
@@ -1562,26 +1546,29 @@ $list_po_data = isset($list_po) ? $list_po : [];
         });
 
         var parsedCoils = [];
+        var parsedPackingFile = {};
+
+        function packingErrorsHtml(errors) {
+            var visible = errors.slice(0, 30);
+            return '<ul class="text-start small mb-0" style="max-height:300px;overflow:auto;">' +
+                visible.map(function(error) { return '<li>' + $('<div>').text(error).html() + '</li>'; }).join('') +
+                (errors.length > visible.length ? '<li>And ' + (errors.length - visible.length) + ' more errors.</li>' : '') +
+                '</ul>';
+        }
 
         function showUploadReview(res) {
             parsedCoils = res.coils;
-            // Simpan referensi file Excel agar ikut tersimpan ke tr_ros_header saat Save
-            $('#pl_file_original').val(res.file_original || '');
-            $('#pl_file_hash').val(res.file_hash || '');
+            // Simpan referensi file hanya setelah review dikonfirmasi.
+            parsedPackingFile = { original: res.file_original || '', hash: res.file_hash || '' };
             var totalExcelNW = 0;
             var matchCount = 0;
             var countedCoils = 0;
+            var materialTotals = {};
 
             $.each(parsedCoils, function(i, coil) {
-                var matched = findMaterialMatch(coil.nama_alias);
+                var matched = findMaterialById(coil.id_po_detail, 'id_po_detail');
                 coil._matched_idx = matched.idx;
                 coil._matched_name = matched.name;
-
-                if (matched.idx === null && coil.nm_barang) {
-                    matched = findMaterialMatch(coil.nm_barang);
-                    coil._matched_idx = matched.idx;
-                    coil._matched_name = matched.name;
-                }
 
                 // Skip mother coil yang punya baby (qty_roll > 1, is_baby_coil = 0).
                 // Mother dihitung hanya jika tidak punya baby, mengikuti pola yang ditampilkan.
@@ -1590,7 +1577,10 @@ $list_po_data = isset($list_po) ? $list_po : [];
                 if (isMother && qtyRoll > 1) return; // mother dengan baby: tidak dihitung
 
                 countedCoils++;
-                if (matched.idx !== null) matchCount++;
+                if (matched.idx !== null) {
+                    matchCount++;
+                    materialTotals[matched.idx] = (materialTotals[matched.idx] || 0) + (parseFloat(coil.berat_bersih) || 0);
+                }
                 totalExcelNW += parseFloat(coil.berat_bersih) || 0;
             });
 
@@ -1599,7 +1589,16 @@ $list_po_data = isset($list_po) ? $list_po : [];
                 totalPoKg += parseFloat(m.kg_unit) || 0;
             });
 
+            var missingMaterials = materialsData.filter(function(m, i) {
+                return !materialTotals[i];
+            });
             var isMatched = Math.abs(totalExcelNW - totalPoKg) < 0.01;
+            var materialWeightMatches = materialsData.every(function(m, i) {
+                return Math.abs((materialTotals[i] || 0) - Number(m.kg_unit)) < 0.01;
+            });
+            var validation = res.validation;
+            var canConfirm = isMatched && materialWeightMatches && matchCount === countedCoils &&
+                missingMaterials.length === 0 && validation && validation.status === 'complete';
             var alertClass = isMatched ? 'alert-success' : 'alert-danger';
             var matchStatusText = isMatched ?
                 '<span class="badge bg-success" style="font-size: 13px;"><i class="fas fa-check-circle"></i> Match</span>' :
@@ -1618,6 +1617,19 @@ $list_po_data = isset($list_po) ? $list_po : [];
                 summaryHtml += '<div class="alert alert-warning p-2 mb-3" style="font-size:12px;"><i class="fas fa-exclamation-triangle"></i> Warning: Total Net Weight from Excel must match Total Kg Unit PO to be saved. Please adjust the Net Weight column in the LS Prorate table or recheck your Excel file.</div>';
             }
 
+            if (matchCount !== countedCoils) {
+                summaryHtml += '<div class="alert alert-danger p-2">Each coil must match a unique PO material. Check Original Name or ID PO Detail in the Excel file.</div>';
+            }
+            if (missingMaterials.length) {
+                summaryHtml += '<div class="alert alert-danger p-2">Missing PO materials: ' +
+                    $('<div>').text(missingMaterials.map(function(m) { return m.nm_barang; }).join(', ')).html() + '</div>';
+            }
+            if (validation && validation.errors.length) {
+                summaryHtml += '<div class="alert alert-danger p-2 mb-3">' + packingErrorsHtml(validation.errors) + '</div>';
+            }
+            if (!materialWeightMatches) {
+                summaryHtml += '<div class="alert alert-danger p-2">Check the net weight of each PO material.</div>';
+            }
             var html = summaryHtml;
             html += '<p class="mb-2"><small class="text-muted">Successfully read ' + countedCoils + ' coil rows.</small></p>';
             html += '<div class="table-responsive"><table class="table table-bordered table-sm" style="font-size:11px;">';
@@ -1671,40 +1683,25 @@ $list_po_data = isset($list_po) ? $list_po : [];
                 matchCount + ' matched, ' + (countedCoils - matchCount) + ' not match.</p>';
 
             $('#modal_body_review').html(html);
-            $('#btn_confirm_upload').prop('disabled', !isMatched);
+            $('#btn_confirm_upload').prop('disabled', !canConfirm);
             $('#modalReviewUpload').modal('show');
         }
 
-        function findMaterialMatch(namaPo) {
-            if (!namaPo) return {
-                idx: null,
-                name: ''
-            };
-            var lower = namaPo.toLowerCase().trim();
-            for (var i = 0; i < materialsData.length; i++) {
-                var m = materialsData[i];
-                if (m.nm_alias && m.nm_alias.toLowerCase().trim() === lower) return {
-                    idx: i,
-                    name: m.nm_alias
-                };
-            }
-            for (var i = 0; i < materialsData.length; i++) {
-                var m = materialsData[i];
-                if ((m.nm_barang && m.nm_barang.toLowerCase().trim() === lower) ||
-                    (m.nm_erp && m.nm_erp.toLowerCase().trim() === lower)) {
-                    return {
-                        idx: i,
-                        name: m.nm_alias || m.nm_barang
-                    };
+        function findMaterialById(id, field) {
+            if (id !== null && id !== undefined && id !== '') {
+                for (var i = 0; i < materialsData.length; i++) {
+                    if (String(materialsData[i][field]) === String(id)) {
+                        return { idx: i, name: materialsData[i].nm_barang || materialsData[i].nm_alias };
+                    }
                 }
             }
-            return {
-                idx: null,
-                name: ''
-            };
+            return { idx: null, name: '' };
         }
 
         $(document).on('click', '#btn_confirm_upload', function() {
+            if ($(this).prop('disabled')) return;
+            $('#pl_file_original').val(parsedPackingFile.original);
+            $('#pl_file_hash').val(parsedPackingFile.hash);
             var added = 0;
             var affectedIdx = {};
             $.each(parsedCoils, function(i, coil) {
@@ -1809,6 +1806,29 @@ $list_po_data = isset($list_po) ? $list_po : [];
                     if (name && $(this).data('autoNumeric')) formData.set(name, $(this).autoNumeric('get'));
                 });
 
+                // A single JSON field avoids PHP max_input_vars cutting off large packing lists.
+                Array.from(formData.keys()).filter(function(name) {
+                    return name.indexOf('mat[') === 0;
+                }).forEach(function(name) { formData.delete(name); });
+                var recordCount = 0;
+                var materialPayload = materialsData.map(function(m) {
+                    var coils = (m.coils || []).map(function(c) {
+                        return {
+                            no_coil: c.no_coil, kode_internal: c.kode_internal,
+                            berat_bersih: c.berat_bersih, berat_kotor: c.berat_kotor,
+                            panjang: c.panjang, bpm: c.bpm, pack_no: c.pack_no,
+                            is_baby_coil: c.is_baby_coil, qty_roll: c.qty_roll
+                        };
+                    });
+                    recordCount += coils.length;
+                    return {
+                        id_po_detail: m.id_po_detail, id_barang: m.id_barang,
+                        ls_flag: m.ls_flag || 'YA', coil: coils
+                    };
+                });
+                formData.set('mat_json', JSON.stringify(materialPayload));
+                formData.set('packing_list_record_count', String(recordCount));
+
                 $.ajax({
                     url: siteurl + 'new_ros/save',
                     type: 'POST',
@@ -1858,7 +1878,7 @@ $list_po_data = isset($list_po) ? $list_po : [];
             calcProrateLS();
             recalculate();
             <?php if ($is_edit) : ?>
-                loadCoilDataEdit();
+                renderCoilTable();
             <?php endif; ?>
         }
         isInit = false;
@@ -1873,40 +1893,6 @@ $list_po_data = isset($list_po) ? $list_po : [];
             applyLokalMode(totalPoUsd);
         }
 
-        function loadCoilDataEdit() {
-            var id_ros = $('#id_ros').val();
-            if (!id_ros || id_ros === 'New') return;
-
-            $.post(siteurl + 'new_ros/get_coils_data', {
-                id_ros: id_ros
-            }, function(res) {
-                var resp = (typeof res === 'string') ? JSON.parse(res) : res;
-                if (resp.status == 1 && resp.data.length > 0) {
-                    $.each(materialsData, function(i, m) {
-                        m.coils = [];
-                    });
-                    $.each(resp.data, function(i, c) {
-                        var matched = findMaterialMatch(c.nm_alias || c.nm_barang);
-                        if (matched.idx !== null) {
-                            if (!materialsData[matched.idx].coils) materialsData[matched.idx].coils = [];
-                            materialsData[matched.idx].coils.push({
-                                no_coil: c.no_coil,
-                                berat_bersih: parseFloat(c.berat_bersih) || 0,
-                                berat_kotor: parseFloat(c.berat_kotor) || 0,
-                                panjang: parseFloat(c.panjang) || 0,
-                                kode_internal: c.kode_internal,
-                                bpm: parseFloat(c.bpm) || 0,
-                                pack_no: c.pack_no || null,
-                                is_baby_coil: parseInt(c.is_baby_coil) || 0,
-                                qty_roll: parseInt(c.qty_roll) || 1,
-                                parent_no_coil: c.parent_no_coil || null
-                            });
-                        }
-                    });
-                    renderCoilTable();
-                }
-            }, 'json');
-        }
 
     });
 </script>

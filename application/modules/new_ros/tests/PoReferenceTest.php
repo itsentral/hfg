@@ -52,7 +52,11 @@ for ($i=0; $i<20; $i++) {
         'nm_barang'=>'Material', 'nm_erp'=>'', 'nm_alias'=>''] + $values;
 }
 $rows = $model->stored;
-$rows[0]['coil'] = [['no_coil'=>'C1']];
+foreach ($rows as $i => &$row) {
+    $row['coil'] = [['no_coil'=>'C'.$i, 'kode_internal'=>'INT'.$i, 'berat_bersih'=>22896,
+        'berat_kotor'=>22900, 'panjang'=>100, 'bpm'=>1, 'qty_roll'=>1, 'pack_no'=>$i+1, 'is_baby_coil'=>0]];
+}
+unset($row);
 $audit = [];
 checkReference($finalError() !== null, 'Finalize must wait for repair');
 $result = $validate($rows, $audit);
@@ -79,4 +83,45 @@ checkReference($validate($result['mat']) === $result, 'Existing valid references
 $controller->adding = true;
 checkReference($validate($result['mat']) === $result, 'Add valid PO');
 expectReferenceError(fn() => $validate($rows), 'no longer available');
+// The normal Save ROS entry point must reject a complete shared-alias group
+// when a stale form sends its coils under only the first PO detail.
+$model->items = [
+    ['id_po_detail' => 1001, 'idmaterial' => 'M1', 'nm_barang' => 'Material A',
+        'nm_erp' => '', 'nm_alias' => 'Shared Alias', 'kg_unit' => 80, 'unit_price_usd' => 1, 'total_value_usd' => 80],
+    ['id_po_detail' => 1002, 'idmaterial' => 'M2', 'nm_barang' => 'Material B',
+        'nm_erp' => '', 'nm_alias' => 'Shared Alias', 'kg_unit' => 100, 'unit_price_usd' => 1, 'total_value_usd' => 100],
+];
+$badRows = [
+    ['id_po_detail' => 1001, 'id_barang' => 'M1', 'coil' => [['no_coil' => 'C1', 'kode_internal'=>'INT1', 'berat_bersih' => 180,
+        'berat_kotor'=>200, 'panjang'=>100, 'bpm'=>1, 'qty_roll'=>1, 'pack_no'=>1, 'is_baby_coil'=>0]]],
+    ['id_po_detail' => 1002, 'id_barang' => 'M2'],
+];
+expectReferenceError(fn() => $validate($badRows), 'M2 (Material B)');
+$badRows[0]['coil'][0]['berat_bersih'] = 80;
+expectReferenceError(fn() => $validate($badRows), 'M2 (Material B)');
+$draftRows = $badRows;
+unset($draftRows[0]['coil']);
+checkReference(count($validate($draftRows)['mat']) === 2, 'Draft without packing list remains valid.');
+$badRows[1]['coil'] = [['no_coil' => 'C2', 'kode_internal'=>'INT2', 'berat_bersih' => 100,
+    'berat_kotor'=>110, 'panjang'=>100, 'bpm'=>1, 'qty_roll'=>1, 'pack_no'=>2, 'is_baby_coil'=>0]];
+checkReference(count($validate($badRows)['mat']) === 2, 'Correct mapping passes Save ROS.');
+// A large packing list is sent as a single JSON field, with a record count
+// that prevents a truncated payload from being accepted.
+$model->items = [
+    ['id_po_detail'=>1003, 'idmaterial'=>'M3', 'nm_barang'=>'Large PO',
+        'nm_erp'=>'', 'nm_alias'=>'Large PO', 'kg_unit'=>2750, 'unit_price_usd'=>1, 'total_value_usd'=>2750],
+];
+$large_coils = [];
+for ($i=1; $i<=2750; $i++) {
+    $large_coils[] = ['no_coil'=>'L'.$i,'kode_internal'=>'LINT'.$i,'berat_bersih'=>1,
+        'berat_kotor'=>2,'panjang'=>1,'bpm'=>1,'qty_roll'=>1,'pack_no'=>$i,'is_baby_coil'=>0];
+}
+$payload = json_decode(json_encode([['id_po_detail'=>1003,'id_barang'=>'M3','coil'=>$large_coils]]), true);
+$validate_count = Closure::bind(function ($rows, $count) {
+    $audit = [];
+    return $this->validate_ros_save(['id_ros'=>'R','no_po'=>'PO','id_supplier'=>'S','mat'=>$rows,
+        'packing_list_record_count'=>$count], true, $audit);
+}, $controller, New_ros::class);
+checkReference(count($validate_count($payload, '2750')['mat'][0]['coil']) === 2750, 'Large JSON payload passes Save ROS.');
+expectReferenceError(fn() => $validate_count($payload, '2751'), 'Packing list data is incomplete');
 echo "PO reference regression checks passed.\n";

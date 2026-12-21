@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>SPK Material - <?php echo $spk['spk_no']; ?></title>
+    <title>SPK Material - <?= htmlspecialchars((string) $spk['spk_no'], ENT_QUOTES, 'UTF-8') ?></title>
     <style>
         * {
             margin: 0;
@@ -58,31 +58,39 @@
 
         /* Kop Dokumen */
         .doc-header-wrapper {
-            position: relative;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            align-items: center;
+            gap: 12px;
             margin-bottom: 20px;
             min-height: 70px;
+            padding: 8px 4px;
+            border-top: 2px solid #111;
+            border-bottom: 2px solid #111;
+            page-break-inside: avoid;
         }
 
         .doc-logo {
-            position: absolute;
-            left: 5px;
-            top: 50%;
-            transform: translateY(-50%);
-            height: 60px;
+            display: block;
+            justify-self: start;
+            max-width: 100%;
+            max-height: 60px;
             width: auto;
+            height: auto;
         }
 
         .doc-qr {
-            position: absolute;
-            right: 5px;
-            top: 50%;
-            transform: translateY(-50%);
+            grid-column: 3;
+            justify-self: end;
+            width: 82px;
+            max-width: 100%;
             text-align: center;
         }
 
         .doc-qr img {
             width: 65px;
-            height: 65px;
+            max-width: 100%;
+            height: auto;
             display: block;
             margin: 0 auto;
         }
@@ -92,16 +100,13 @@
             font-weight: bold;
             display: block;
             margin-top: 2px;
+            overflow-wrap: anywhere;
         }
 
         .doc-title {
             font-size: 18px;
             font-weight: bold;
             text-align: center;
-            padding: 14px 0 14px 0;
-            margin: 0 85px;
-            border-top: 2px solid #111;
-            border-bottom: 2px solid #111;
             letter-spacing: 0.5px;
         }
 
@@ -459,7 +464,7 @@
     ?>
 
     <div class="doc-header-wrapper">
-        <img src="<?php echo get_company_logo('doc'); ?>" alt="Logo" class="doc-logo">
+        <img src="<?= htmlspecialchars(get_company_logo('doc'), ENT_QUOTES, 'UTF-8') ?>" alt="Logo" class="doc-logo">
         <div class="doc-title">SPK PRODUKSI & MATERIAL</div>
         <?php if (!empty($qr_base64)): ?>
             <div class="doc-qr">
@@ -474,7 +479,7 @@
             <tr>
                 <td class="info-label">No. SPK</td>
                 <td class="info-separator">:</td>
-                <td><strong><?php echo $spk['spk_no']; ?></strong></td>
+                <td><strong><?= htmlspecialchars((string) $spk['spk_no'], ENT_QUOTES, 'UTF-8') ?></strong></td>
             </tr>
             <tr>
                 <td class="info-label">SPK Date</td>

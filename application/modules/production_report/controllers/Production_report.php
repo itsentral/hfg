@@ -74,8 +74,9 @@ class Production_report extends Admin_Controller
     public function create($spk_no = null)
     {
         $this->auth->restrict($this->addPermission);
+        $spk_no = $this->input->get('spk_no') ?? rawurldecode((string) $spk_no);
 
-        if (empty($spk_no)) {
+        if ($spk_no === '') {
             $this->session->set_flashdata('alert_data', [
                 'type' => 'danger',
                 'message' => 'SPK number not found.'
@@ -210,7 +211,7 @@ class Production_report extends Admin_Controller
             $payload = $this->input->post();
         }
 
-        if (empty($payload['spk_no'])) {
+        if (trim((string) ($payload['spk_no'] ?? '')) === '') {
             echo json_encode(['status' => 0, 'message' => 'SPK Number is required!']);
             exit;
         }
@@ -233,7 +234,7 @@ class Production_report extends Admin_Controller
 
         $header_data = [
             'id_tr_spk_detail'                  => $id_tr_spk_detail,
-            'no_spk'                            => !empty($payload['spk_no']) ? trim($payload['spk_no']) : null,
+            'no_spk'                            => trim((string) $payload['spk_no']),
             'tgl_produksi'                      => !empty($payload['tgl_produksi']) ? $payload['tgl_produksi'] : date('Y-m-d'),
             'id_asset_machine'                  => !empty($payload['id_asset_machine']) ? $payload['id_asset_machine'] : 0,
             'employee_helper'                   => !empty($payload['employee_helper']) ? (is_array($payload['employee_helper']) ? implode(', ', array_filter(array_map('trim', $payload['employee_helper'] ?? []))) : $payload['employee_helper']) : null,

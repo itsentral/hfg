@@ -172,6 +172,211 @@ class New_ros_model extends BF_Model
         ", [$no_po])->result_array();
     }
 
+    /**
+     * Resolve a packing-list row to one PO detail. Shared aliases must never
+     * select whichever material happens to appear first.
+     */
+    public function match_packing_material(array $materials, $idPoDetail, $originalName, $aliasName)
+    {
+        $normalize = static function ($value) {
+            return strtolower(trim((string) $value));
+        };
+        $id = $normalize($idPoDetail);
+        if ($id !== '') {
+            $matches = array_filter($materials, static function ($material) use ($id) {
+                return (string) $material['id_po_detail'] === $id;
+            });
+            return count($matches) === 1 ? reset($matches) : null;
+        }
+
+        foreach ([[$originalName, ['nm_barang']], [$originalName, ['nm_erp']], [$aliasName, ['nm_alias', 'nm_barang', 'nm_erp']]] as $candidate) {
+            $name = $normalize($candidate[0]);
+            if ($name === '') continue;
+            $matches = array_filter($materials, static function ($material) use ($name, $candidate, $normalize) {
+                foreach ($candidate[1] as $field) {
+                    if ($normalize($material[$field] ?? '') === $name) return true;
+                }
+                return false;
+            });
+            if ($matches) return count($matches) === 1 ? reset($matches) : null;
+        }
+        return null;
+    }
+
+    public function packing_coil_field_errors(array $coil, $require_internal = true)
+    {
+        $errors = [];
+        $number = static function ($value) {
+            $value = is_scalar($value) ? str_replace(',', '', trim((string) $value)) : '';
+            return is_numeric($value) && is_finite((float) $value) ? (float) $value : null;
+        };
+        if (!is_scalar($coil['no_coil'] ?? null) || trim((string) $coil['no_coil']) === '') {
+            $errors[] = 'Coil No. is required';
+        }
+        if ($require_internal && (!is_scalar($coil['kode_internal'] ?? null) || trim((string) $coil['kode_internal']) === '')) {
+            $errors[] = 'Internal Code is required';
+        }
+        foreach (['berat_bersih' => 'N.W.', 'berat_kotor' => 'G.W.', 'panjang' => 'Length', 'bpm' => 'BPM'] as $key => $label) {
+            if ($number($coil[$key] ?? null) <= 0) {
+                $errors[] = $label . ' must be greater than zero';
+            }
+        }
+        if ($number($coil['berat_kotor'] ?? null) < $number($coil['berat_bersih'] ?? null)) {
+            $errors[] = 'G.W. must be at least N.W.';
+        }
+        foreach (['qty_roll' => 'Qty Roll', 'pack_no' => 'Pack'] as $key => $label) {
+            $raw = is_scalar($coil[$key] ?? null) ? trim((string) $coil[$key]) : '';
+            $value = is_numeric($raw) ? (float) $raw : null;
+            if ($value === null || !is_finite($value) || $value < 1 || floor($value) !== $value || $value > 2147483647) {
+                $errors[] = $label . ' must be a positive integer';
+            }
+        }
+        return $errors;
+    }
+
+    /**
+     * A single set of packing-list checks for upload, draft save, close and list status.
+     * Only physical coils contribute to the net weight.
+     */
+    public function packing_list_validation(array $materials)
+    {
+        $errors = [];
+        $internal_codes = [];
+        $record_count = 0;
+        $total_po = 0;
+        $total_net = 0;
+        foreach ($materials as $material) {
+            $label = ($material['id_barang'] ?? $material['idmaterial'] ?? $material['id_po_detail'] ?? '-') .
+                ' (' . ($material['nm_barang'] ?? '') . ')';
+            $coils = $material['coil'] ?? $material['coils'] ?? [];
+            if (!is_array($coils)) {
+                $record_count++;
+                $errors[] = 'Invalid coil data for material ' . $label . '.';
+                continue;
+            }
+            $record_count += count($coils);
+            $total_po += (float) ($material['kg_unit'] ?? 0);
+            $net = 0;
+            $physical_count = 0;
+            $by_number = [];
+            $children = [];
+            foreach ($coils as $coil) {
+                if (!is_array($coil)) {
+                    $errors[] = 'Invalid coil row for material ' . $label . '.';
+                    continue;
+                }
+                $name = is_scalar($coil['no_coil'] ?? null) ? trim((string) $coil['no_coil']) : '';
+                $key = strtolower($name);
+                $context = 'Material ' . $label . ', coil ' . ($name !== '' ? $name : '(blank)');
+                if (!empty($coil['excel_row'])) $context = 'Excel row ' . $coil['excel_row'] . ' - ' . $context;
+                $field_errors = $this->packing_coil_field_errors($coil);
+                if ($field_errors) $errors[] = $context . ': ' . implode('; ', $field_errors) . '.';
+
+                if ($key !== '') {
+                    if (isset($by_number[$key])) $errors[] = $context . ': duplicate Coil No. for this material.';
+                    $by_number[$key] = $coil;
+                }
+                $code = is_scalar($coil['kode_internal'] ?? null) ? strtolower(trim((string) $coil['kode_internal'])) : '';
+                if ($code !== '') {
+                    if (isset($internal_codes[$code])) $errors[] = $context . ': duplicate Internal Code in this ROS.';
+                    $internal_codes[$code] = true;
+                }
+
+                if (isset($coil['pack_ros']) && (string) $coil['pack_ros'] !== (string) ($material['id_ros'] ?? '')) {
+                    $errors[] = $context . ': pack belongs to a different ROS.';
+                }
+                $baby_flag = (string) ($coil['is_baby_coil'] ?? '');
+                if (!in_array($baby_flag, ['0', '1'], true)) $errors[] = $context . ': invalid baby coil flag.';
+                $qty = (int) ($coil['qty_roll'] ?? 0);
+                if ($baby_flag === '1') {
+                    $last_dash = strrpos($name, '-');
+                    $parent_key = $last_dash === false ? '' : strtolower(substr($name, 0, $last_dash));
+                    $children[$parent_key][] = $coil;
+                    if ($qty !== 1) $errors[] = $context . ': baby coil Qty Roll must be 1.';
+                }
+                if ($baby_flag !== '0' || $qty <= 1) {
+                    $physical_count++;
+                    $net += (float) str_replace(',', '', (string) ($coil['berat_bersih'] ?? 0));
+                }
+            }
+            foreach ($children as $parent_key => $baby_coils) {
+                $mother = $by_number[$parent_key] ?? null;
+                if (!$mother || (int) $mother['is_baby_coil'] !== 0 || (int) $mother['qty_roll'] <= 1) {
+                    $errors[] = 'Material ' . $label . ': baby coil ' . ($baby_coils[0]['no_coil'] ?? '-') . ' has no valid mother coil.';
+                    continue;
+                }
+                $baby_net = 0;
+                $baby_gross = 0;
+                foreach ($baby_coils as $baby) {
+                    if ((string) ($baby['pack_no'] ?? '') !== (string) ($mother['pack_no'] ?? '')
+                        || (array_key_exists('parent_coil_id', $baby) && (string) $baby['parent_coil_id'] !== (string) ($mother['id'] ?? ''))) {
+                        $errors[] = 'Material ' . $label . ', coil ' . $baby['no_coil'] . ': invalid mother coil or pack link.';
+                    }
+                    $baby_net += (float) str_replace(',', '', (string) ($baby['berat_bersih'] ?? 0));
+                    $baby_gross += (float) str_replace(',', '', (string) ($baby['berat_kotor'] ?? 0));
+                }
+                if (abs($baby_net - (float) str_replace(',', '', (string) ($mother['berat_bersih'] ?? 0))) >= 0.01
+                    || abs($baby_gross - (float) str_replace(',', '', (string) ($mother['berat_kotor'] ?? 0))) >= 0.01) {
+                    $errors[] = 'Material ' . $label . ', mother coil ' . $mother['no_coil'] . ': baby coil weights differ from mother coil.';
+                }
+            }
+            foreach ($by_number as $key => $coil) {
+                if ((int) ($coil['is_baby_coil'] ?? 0) === 0 && (int) ($coil['qty_roll'] ?? 0) > 1) {
+                    if (count($children[$key] ?? []) !== (int) $coil['qty_roll']) {
+                        $errors[] = 'Material ' . $label . ', coil ' . $coil['no_coil'] . ': baby coil count must equal Qty Roll.';
+                    }
+                }
+            }
+            $total_net += $net;
+            if ($physical_count === 0) {
+                $errors[] = 'Upload packing list data for material ' . $label . '.';
+            } elseif (abs($net - (float) ($material['kg_unit'] ?? 0)) >= 0.01) {
+                $errors[] = 'Material ' . $label . ': N.W. ' . number_format($net, 4) .
+                    ' kg differs from PO ' . number_format((float) ($material['kg_unit'] ?? 0), 4) . ' kg.';
+            }
+        }
+
+        if (!$materials) $errors[] = 'At least one PO material is required.';
+        if ($record_count > 0 && abs($total_net - $total_po) >= 0.01) {
+            $errors[] = 'Total packing list N.W. must match the total PO weight.';
+        }
+        return [
+            'status' => $record_count === 0 ? 'not_uploaded' : ($errors ? 'incomplete' : 'complete'),
+            'errors' => $errors,
+            'record_count' => $record_count,
+        ];
+    }
+
+    public function get_materials_with_coils(array $ros_ids)
+    {
+        if (!$ros_ids) return [];
+        $materials = $this->db->where_in('id_ros', $ros_ids)->get('tr_ros_material')->result_array();
+        if (!$materials) return [];
+        $coils = $this->db->select('c.*, p.pack_no, p.id_ros AS pack_ros')
+            ->from('tr_ros_material_coil c')
+            ->join('tr_ros_pack p', 'p.id = c.id_ros_pack', 'left')
+            ->where_in('c.id_ros_material', array_column($materials, 'id'))
+            ->order_by('c.id', 'ASC')->get()->result_array();
+        $by_material = [];
+        foreach ($coils as $coil) $by_material[$coil['id_ros_material']][] = $coil;
+        $by_ros = [];
+        foreach ($materials as $material) {
+            $material['coils'] = $by_material[$material['id']] ?? [];
+            $by_ros[$material['id_ros']][] = $material;
+        }
+        return $by_ros;
+    }
+
+    public function get_packing_list_statuses(array $ros_ids)
+    {
+        $data = $this->get_materials_with_coils($ros_ids);
+        $statuses = [];
+        foreach ($ros_ids as $id) {
+            $statuses[$id] = $this->packing_list_validation($data[$id] ?? []);
+        }
+        return $statuses;
+    }
+
     // Only persisted draft values may establish a replacement link, never Excel or POST values.
     public function resolve_draft_references(array $stored, array $poItems)
     {
@@ -306,8 +511,16 @@ class New_ros_model extends BF_Model
     /**
      * Ambil coils untuk material tertentu
      */
-    public function get_coils($id_ros_material)
+    public function get_coils($id_ros_material, $with_pack = false)
     {
+        if ($with_pack) {
+            return $this->db->select('c.*, p.pack_no, parent.no_coil AS parent_no_coil')
+                ->from('tr_ros_material_coil c')
+                ->join('tr_ros_pack p', 'p.id = c.id_ros_pack', 'left')
+                ->join('tr_ros_material_coil parent', 'parent.id = c.parent_coil_id', 'left')
+                ->where('c.id_ros_material', $id_ros_material)
+                ->order_by('c.id', 'ASC')->get()->result_array();
+        }
         return $this->db->get_where('tr_ros_material_coil', ['id_ros_material' => $id_ros_material])->result_array();
     }
 

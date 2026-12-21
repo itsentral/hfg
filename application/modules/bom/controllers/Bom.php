@@ -243,6 +243,25 @@ class Bom extends Admin_Controller
         }
     }
 
+    /** POST: sinkronisasi nama produk BOM dari Product Master */
+    public function sync_product_names()
+    {
+        if ($this->input->method() !== 'post') {
+            show_404();
+            return;
+        }
+        $changes = $this->Bom_model->sync_product_names();
+        if ($changes === false) {
+            write_log('BOM', 'Edit', 'Gagal sinkronisasi nama produk BOM', [], null, 0);
+            echo json_encode(['success' => false, 'message' => 'Failed to synchronize product names.']);
+            return;
+        }
+        foreach ($changes as $change) {
+            write_log('BOM', 'Edit', 'Sinkronisasi nama produk BOM ' . $change['old']['id_produk'], $change, null, 1);
+        }
+        echo json_encode(['success' => true, 'message' => count($changes) . ' BOM product names synchronized.']);
+    }
+
     /** POST: hapus BOM */
     public function delete_bom()
     {

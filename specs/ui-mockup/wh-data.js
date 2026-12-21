@@ -290,21 +290,27 @@
     },
     SFW_HIST,
     // Scan pack PRO -> PRT (Request_list_model::check_pack_for_scan / confirm_scan_pack_to_prt)
-    scannableSpk: () => state.spk.filter((s) => s.status !== "Cancelled" && s.pr !== "final"),
+    scannableSpk: () => state.spk.filter((s) => !Number(s.is_delete) && s.status !== "Cancelled" && s.pr !== "final"),
     scanCheck(code) {
       const c0 = String(code || "").trim();
-      if (!c0) return { ok: false, message: "Nomor Pack wajib diisi." };
-      const cs = state.coils.filter((c) => c.pack.toUpperCase() === c0.toUpperCase());
-      if (!cs.length) return { ok: false, message: 'No. Pack "' + c0 + '" tidak ditemukan atau tidak aktif.' };
+      if (!c0) return { ok: false, message: "Nomor Pack atau Kode Internal wajib diisi." };
+      let cs = state.coils.filter((c) => c.pack.toUpperCase() === c0.toUpperCase());
+      if (!cs.length) {
+        const key = c0.split("/")[0].trim().toUpperCase();
+        const packs = [...new Set(state.coils.filter((c) => [c0.toUpperCase(), key].includes(String(c.kode_internal || "").trim().toUpperCase())).map((c) => c.pack))];
+        if (packs.length > 1) return { ok: false, message: "Kode Internal terkait beberapa pack. Scan No. Pack." };
+        if (packs.length === 1) cs = state.coils.filter((c) => c.pack === packs[0]);
+      }
+      if (!cs.length) return { ok: false, message: 'No. Pack atau Kode Internal "' + c0 + '" tidak ditemukan atau tidak aktif.' };
       const pk = cs[0].pack, kd = cs[0].gudang;
       if (kd === "PRT") return { ok: false, message: "Pack " + pk + " sudah berada di gudang WRH Production 2 (PRT)." };
       if (kd !== "PRO") return { ok: false, message: "Pack " + pk + " berada di gudang " + kd + ". Scan hanya menerima pack dari gudang PRO (WRH Production 1)." };
-      if (!state.spk.some((s) => s.status !== "Cancelled" && s.pr !== "final")) return { ok: false, message: "Tidak ada SPK aktif yang dapat dipilih saat ini." };
+      if (!this.scannableSpk().length) return { ok: false, message: "Tidak ada SPK aktif yang dapat dipilih saat ini." };
       return { ok: true, pack: pk, coils: cs };
     },
     scanMove(code, spkNo) {
       const r = this.scanCheck(code); if (!r.ok) return r;
-      const s = state.spk.find((x) => x.spk_no === spkNo);
+      const s = state.spk.find((x) => x.spk_no === spkNo && !Number(x.is_delete));
       if (!s) return { ok: false, message: 'No. SPK "' + spkNo + '" tidak ditemukan.' };
       if (s.status === "Cancelled") return { ok: false, message: "SPK " + spkNo + " berstatus Cancelled dan tidak dapat dipilih." };
       if (s.pr === "final") return { ok: false, message: "SPK " + spkNo + " sudah selesai (Done) pada Production Report." };
