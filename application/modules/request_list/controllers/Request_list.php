@@ -125,9 +125,9 @@ class Request_list extends Admin_Controller
             $spk_esc = htmlspecialchars((string) $row['spk_no'], ENT_QUOTES, 'UTF-8');
             $spk_url = rawurlencode((string) $row['spk_no']);
             $actions = array();
-            $actions[] = '<a href="' . site_url('request_list/view_spk_coil/' . $spk_url) . '" class="btn btn-sm btn-info text-white text-nowrap" title="View Detail">'
+            $actions[] = '<a href="' . site_url('request_list/view_spk_coil') . '?spk_no=' . $spk_url . '" class="btn btn-sm btn-info text-white text-nowrap" title="View Detail">'
                 . '<i class="fa fa-eye me-1"></i> View Detail</a>';
-            $actions[] = '<a href="' . site_url('spk_material/print_pdf/' . $spk_url) . '" target="_blank" class="btn btn-sm btn-secondary text-nowrap" title="Print SPK">'
+            $actions[] = '<a href="' . site_url('spk_material/print_pdf') . '?spk_no=' . $spk_url . '" target="_blank" class="btn btn-sm btn-secondary text-nowrap" title="Print SPK">'
                 . '<i class="fa fa-print me-1"></i> Print SPK</a>';
 
             $aksi = '<div class="d-flex justify-content-center align-items-center gap-1 flex-wrap" style="min-width: 190px;">'
@@ -136,7 +136,7 @@ class Request_list extends Admin_Controller
 
             $data[] = array(
                 "<div class='text-center'>" . $no . "</div>",
-                $row['spk_no'],
+                $spk_esc,
                 date('d/m/Y', strtotime((string) $row['tgl_spk'])),
                 htmlspecialchars(isset($row['shift_names']) ? $row['shift_names'] : ''),
                 "<div class='text-center'>" . $status_html . "</div>",
@@ -162,14 +162,14 @@ class Request_list extends Admin_Controller
     public function view_spk_coil($spk_no = null)
     {
         $this->auth->restrict($this->viewPermission);
+        $spk_no = $this->input->get('spk_no') ?? rawurldecode((string) $spk_no);
 
-        if (empty($spk_no)) {
+        if ($spk_no === '') {
             $this->session->set_flashdata('error', 'SPK number not found.');
             redirect('request_list');
             return;
         }
 
-        $spk_no = rawurldecode($spk_no);
         $detail = $this->Request_list_model->get_spk_detail_for_view($spk_no);
 
         if (!$detail) {
@@ -1005,7 +1005,7 @@ class Request_list extends Admin_Controller
 
         // Lock SPK header row untuk prevent concurrent close
         $spk_header = $this->db->query(
-            "SELECT status FROM tr_spk_material_header WHERE spk_no = ? LIMIT 1 FOR UPDATE",
+            "SELECT status FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 LIMIT 1 FOR UPDATE",
             array($spk_no)
         )->row_array();
 
@@ -1082,7 +1082,7 @@ class Request_list extends Admin_Controller
         $this->auth->restrict($this->managePermission);
 
         $pack_code = trim((string) $this->input->post('pack_code', TRUE));
-        $spk_no    = trim((string) $this->input->post('spk_no', TRUE));
+        $spk_no    = trim((string) $this->input->post('spk_no'));
 
         $res = $this->Request_list_model->confirm_scan_pack_to_prt($pack_code, $spk_no, $this->id_user);
 

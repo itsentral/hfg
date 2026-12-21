@@ -116,6 +116,14 @@
     return t;
   };
   const newProduct = () => ({ id: PC.uid("PR"), kode: "", status: "Aktif", type: "", category: "", jenis: "", name: "", nameManual: false, codeMaster: "", lebar: 0, tebal: 0, panjang: 6, retail: "", productCode: "", tradeName: "", packUnit: "Roll", conversion: 1, uom: "Meter", maxStock: 0, minStock: 0, moq: 0, msds: "", dimP: 0, dimT: 0, beratUnit: 0, cbm: 0 });
+  const duplicateProduct = (i, field) => {
+    const p = S().products[i];
+    const value = String(p[field] || "").trim().toUpperCase();
+    if (!value) return "";
+    const dup = S().products.find((x, j) => j !== Number(i) && String(field === "productCode" ? (x.productCode || x.codeMaster || "") : (x.name || "")).trim().toUpperCase() === value);
+    return dup ? (field === "name" ? "Product Name" : "Product Code") + " sudah dipakai oleh " + dup.kode + " (" + dup.name + ")." : "";
+  };
+  const duplicateNotice = (i, field) => `<div id="product-duplicate-${field}" style="color:#dc3545;font-size:12px" role="status">${H.esc(duplicateProduct(i, field))}</div>`;
   const produkForm = (i) => {
     const p = S().products[i]; if (!p) return "";
     const tree = lvTree();
@@ -128,12 +136,12 @@
       ${apRow(lb("Product Category", 1), fld("c10", apSel(`products.${i}.category`, p.category, selOpts("Select Product Category", cats, p.category), { struct: 1 })))}
       ${apRow(lb("Product Jenis", 1), fld("c10", apSel(`products.${i}.jenis`, p.jenis, selOpts(p.category ? "Select Product Jenis" : "List Empty", jens, p.jenis), { struct: 1 })))}
       <hr class="ap-hr">
-      ${apRow(lb("Product Master", 1), fld("c10", apIn(`products.${i}.name`, p.name) + `<div class="ap-hint">Otomatis: Product Type + Category + Jenis + Tebal + Lebar + Panjang${p.nameManual ? " (diedit manual)" : ""} · <a data-act="regenName" data-i="${i}" href="#">Generate ulang</a></div>`))}
+      ${apRow(lb("Product Master", 1), fld("c10", apIn(`products.${i}.name`, p.name) + duplicateNotice(i, "name") + `<div class="ap-hint">Otomatis: Product Type + Category + Jenis + Tebal + Lebar + Panjang${p.nameManual ? " (diedit manual)" : ""} · <a data-act="regenName" data-i="${i}" href="#">Generate ulang</a></div>`))}
       ${apRow(lb("Panjang (m)"), fld("c4", apIn(`products.${i}.panjang`, p.panjang, { num: 1, step: 0.5, struct: 1 })), lb("Tebal (mm)"), fld("c4", apIn(`products.${i}.tebal`, p.tebal, { num: 1, step: 0.01, struct: 1 })))}
       ${apRow(lb("Lebar (mm)"), fld("c4", apIn(`products.${i}.lebar`, p.lebar, { num: 1, step: 1, struct: 1 }) + `<div class="ap-hint">Lebar tetap per produk (FR-37); kolom <code>wide</code>, satuan mm; juga dipakai menghitung CBM.</div>`), "<div class=\"c6\"></div>")}
       ${apRow(lb("Product Retail"), fld("c10", apIn(`products.${i}.retail`, p.retail)))}
       <hr class="ap-hr">
-      ${apRow(lb("Product Code"), fld("c4", apIn(`products.${i}.productCode`, p.productCode) + `<div class="ap-hint"><a data-act="updcode" href="#">Update Code Program</a></div>`), lb("Trade Name"), fld("c4", apIn(`products.${i}.tradeName`, p.tradeName)))}
+      ${apRow(lb("Product Code"), fld("c4", apIn(`products.${i}.productCode`, p.productCode) + duplicateNotice(i, "productCode") + `<div class="ap-hint"><a data-act="updcode" href="#">Update Code Program</a></div>`), lb("Trade Name"), fld("c4", apIn(`products.${i}.tradeName`, p.tradeName)))}
       ${apRow(lb("Packing Unit / Conversion"), fld("c2", apSel(`products.${i}.packUnit`, p.packUnit, unitList(p.packUnit, PACK_UNITS))), fld("c2", apIn(`products.${i}.conversion`, p.conversion, { num: 1, step: 1 })), lb("Unit Measurement"), fld("c2", apSel(`products.${i}.uom`, p.uom, unitList(p.uom, UOM_UNITS))))}
       ${apRow(lb("Maximum Stock"), fld("c4", apIn(`products.${i}.maxStock`, p.maxStock, { num: 1, step: 1 })), lb("Minimum Stock"), fld("c4", apIn(`products.${i}.minStock`, p.minStock, { num: 1, step: 1 })))}
       ${apRow(lb("Upload MSDS"), fld("c4", msdsField(p.msds)), lb("MOQ"), fld("c4", apIn(`products.${i}.moq`, p.moq, { num: 1, step: 1 })))}
@@ -145,7 +153,7 @@
   };
   const openProduk = (isNew, i) => {
     const snap = isNew ? null : clone(S().products[i]);
-    if (!isNew) S().products[i]._edit = true;
+    if (!isNew) { S().products[i]._edit = true; S().products[i].productCode = S().products[i].productCode || S().products[i].codeMaster || ""; }
     openModal({
       app: true, mode: isNew ? "add" : "edit", title: (isNew ? "Add" : "Edit") + " Product Master",
       bodyFn: () => produkForm(i),
@@ -155,10 +163,11 @@
         if (!p.category) return "Product category not selected...";
         if (!p.jenis) return "Product jenis not selected...";
         if (!(p.name || "").trim()) return "Product master name is required...";
-        return null;
+        if (!(p.productCode || "").trim()) return "Product Code is required...";
+        return duplicateProduct(i, "name") || duplicateProduct(i, "productCode") || null;
       },
-      onSave() { delete S().products[i]._edit; if (isNew && !S().products[i].kode) S().products[i].kode = "P" + String(Date.now()).slice(-9); },
-      doneMsg: "Data Product Master berhasil disimpan.",
+      onSave() { S().products[i].codeMaster = S().products[i].productCode; delete S().products[i]._edit; if (isNew && !S().products[i].kode) S().products[i].kode = "P" + String(Date.now()).slice(-9); },
+      doneMsg: "Data Product Master berhasil disimpan.", doneTimer: 1500,
       onClose() { if (isNew) S().products.splice(i, 1); else S().products[i] = snap; },
     });
   };
@@ -202,6 +211,10 @@
       else if (field === "category") { p.jenis = ""; }
       if (field === "name") { p.nameManual = (p.name || "").trim() !== ""; }
       else if (["type", "category", "jenis", "tebal", "lebar", "panjang"].includes(field)) PC.applyProductName(p);
+      ["name", "productCode"].forEach((key) => {
+        const notice = document.getElementById("product-duplicate-" + key);
+        if (notice) notice.textContent = duplicateProduct(m[1], key);
+      });
     },
     calc: { cbm: (i) => { const p = S().products[Number(i)]; return p ? f(p.dimP * ((Number(p.lebar) || 0) / 1000) * p.dimT, 3) : ""; } },
     act: Object.assign({
@@ -214,7 +227,7 @@
         dlg({ icon: "warning", title: "Are you sure?", text: "Delete this data", confirmText: "Ya, Hapus!", cancelText: "Batal", danger: true }).then((ok) => {
           if (!ok) return;
           S().products.splice(i, 1); PC.save(); window.PC_SHELL.render();
-          dlg({ icon: "success", title: "Success", text: "Data berhasil dihapus." });
+          dlg({ icon: "success", title: "Success", text: "Data berhasil dihapus.", timer: 1500 });
         });
       },
       regenName(d) { const p = S().products[Number(d.i)]; if (p) { p.nameManual = false; PC.applyProductName(p); window.PC_SHELL.render(); } },
@@ -597,7 +610,7 @@
         <button type="button" class="ap-btn ap-btn--warning ap-btn--sm" title="Edit" data-act="bomedit" data-p="${g.pid}">${ico("edit")}</button>
         <button type="button" class="ap-btn ap-btn--danger ap-btn--sm" title="Delete" data-act="bomdel" data-p="${g.pid}">${ico("trash")}</button></td></tr>`).join("") || `<tr><td class="ap-empty" colspan="6">No data available in table</td></tr>`;
     return (flash ? `<div class="ap-alert ap-alert--success"><span>${H.esc(flash)}</span><button type="button" data-act="bomflash" aria-label="Close">&#10005;</button></div>` : "")
-      + `<div class="ap-card">${bomHead("Daftar BOM (Bill of Material)", `<button type="button" class="ap-btn ap-btn--success ap-btn--sm" data-act="bomadd">${ico("plus")} Buat BOM Baru</button>`)}
+      + `<div class="ap-card">${bomHead("Daftar BOM (Bill of Material)", `<div class="ap-gap"><button type="button" class="ap-btn ap-btn--primary ap-btn--sm" data-act="bomsync">Sync Product Names</button><button type="button" class="ap-btn ap-btn--success ap-btn--sm" data-act="bomadd">${ico("plus")} Buat BOM Baru</button></div>`)}
         <div class="ap-card__body">${dtTop("bom", v.st)}
           ${apTable("ap-table--bordered ap-table--striped ap-table--hover", [{ t: "No", c: "ap-c", w: "50px" }, "Kode Produk", "Nama Produk", { t: "Jumlah Varian", c: "ap-c" }, { t: "Latest Update", c: "ap-c" }, { t: "Aksi", c: "ap-c", w: "140px" }], rows)}
           ${dtBottom("bom", v)}</div></div>`;
@@ -681,6 +694,11 @@
       if (path === "ui.bomDraft.productId") d.rows.forEach((r, i) => { r.uniq = `Type ${prodNo(d.productId)}.${i + 1}`; });
     },
     act: Object.assign({
+      bomsync() {
+        dlg({ icon: "warning", title: "Sync Product Names?", text: "Samakan nama produk BOM dengan Product Master.", confirmText: "Yes, Sync", cancelText: "Batal" }).then((ok) => {
+          if (ok) dlg({ icon: "success", title: "Success", text: "Nama produk BOM sudah sesuai dengan Product Master.", timer: 1500 });
+        });
+      },
       bomadd() {
         U().bomDraft = { productId: "", isNew: true, rows: [{ id: PC.uid("B"), uniq: "—", materialId: "" }] };
         BV().mode = "form";

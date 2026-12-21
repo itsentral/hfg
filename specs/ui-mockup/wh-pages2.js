@@ -13,7 +13,7 @@
   const menu = (items) => `<div class="wh-menu"><button type="button" class="ap-btn ap-btn--sm ap-btn--light" data-act="menu" style="border:1px solid #dee2e6">&#8942;</button><div class="wh-menu__list" hidden>${items.join("")}</div></div>`;
   const mi = (act, id, label) => (label === "-" ? "<hr>" : `<a data-act="${act}" data-id="${esc(id)}">${label}</a>`);
   const sumNet = (a) => a.reduce((t, c) => t + c.net_weight, 0);
-  const SPK = (no) => S().spk.find((s) => s.spk_no === no);
+  const SPK = (no) => S().spk.find((s) => s.spk_no === no && !Number(s.is_delete));
 
   /* paket bantu: info pack (coil biasa atau "pack WIP" = satu coil sisa) */
   function packInfo(code) {
@@ -36,8 +36,8 @@
 
   /* ======================= 5. SPK Material (spk_material) ======================= */
   let ff = null;                                              // state form SPK
-  const newDetail = () => ({ id_produk_fg: "", target_qty: 0 });
-  const dOf = (x) => { const p = W.prodBy(x.id_produk_fg); return p ? { id_produk_fg: p.id, nm_produk_fg: p.nm, target_qty: Number(x.target_qty) || 0, berat_per_unit: p.berat, total_weight: W.round2((Number(x.target_qty) || 0) * p.berat) } : null; };
+  const newDetail = () => ({ id_produk_fg: "", target_qty: 0, notes: "" });
+  const dOf = (x) => { const p = W.prodBy(x.id_produk_fg); return p ? { id_produk_fg: p.id, nm_produk_fg: p.nm, target_qty: Number(x.target_qty) || 0, berat_per_unit: p.berat, total_weight: W.round2((Number(x.target_qty) || 0) * p.berat), notes: (x.notes || "").trim() || null } : null; };
   function bomModal(x) {
     const d = dOf(x); if (!d) { warn("Pilih produk terlebih dahulu."); return; }
     openModal({ title: "Detail Material (BOM) — " + d.nm_produk_fg, size: "lg", hdr: "info", body: () => `<p>Target Qty <b>${num(d.target_qty, 0)}</b> × Berat Per Unit <b>${num(d.berat_per_unit, 4)} Kg</b></p>` + tbl(["Nama Material", "Berat Dibutuhkan", "Stok WIP", "Stok Gudang Produksi", "Pack Available"],
@@ -68,7 +68,7 @@
 
   /* Aturan tab dan badge mengikuti spk_material (Spk_material_model::get_spk_list_filtered / get_status_counts) */
   const WAIT3 = ["Material Requested", "Material On Load", "Material Confirmed"];
-  const inTab = (s, tab) => (tab === "waiting" ? WAIT3.includes(s.status) : tab === "released" ? s.status === "Released" && s.pr !== "final" : tab === "closed" ? s.status === "Released" && s.pr === "final" : WAIT3.concat("Released").includes(s.status));
+  const inTab = (s, tab) => !Number(s.is_delete) && (tab === "waiting" ? WAIT3.includes(s.status) : tab === "released" ? s.status === "Released" && s.pr !== "final" : tab === "closed" ? s.status === "Released" && s.pr === "final" : WAIT3.concat("Released").includes(s.status));
   const prBadge = (s) => (s.pr === "final" ? '<div><span class="ap-label ap-label--dark" title="Laporan Produksi Selesai (Final)">PR Closed</span></div>' : s.pr === "draft" ? '<div><span class="ap-label ap-label--warning" title="Laporan Produksi Draft (Sedang Berjalan)">PR In Progress</span></div>' : "");
   const dlg = (text) => dialog({ icon: "warning", title: "Perhatian", text });
   const field2 = (label, html, req) => `<div class="pr-f"><label class="ap-lbl">${label}${req ? ' <span class="ap-req">*</span>' : ""}</label>${html}</div>`;
@@ -90,7 +90,7 @@
       return card("Daftar SPK Material", `<div class="cl-tabs">${tabBtn("waiting", "Menunggu Rilis")}${tabBtn("released", "Released")}${tabBtn("closed", "Closed Produksi")}${tabBtn("all", "Semua SPK")}</div>
           <div class="cl-tools"><input class="ap-in" data-u="q" placeholder="Search..." value="${esc(u.q)}"><span style="margin-left:auto"><button type="button" class="ap-btn ap-btn--sm ap-btn--primary" data-act="add">+ Create SPK</button></span></div>` +
         tbl(["No", "SPK No", "Tgl SPK", "Shift Names", "Status", "Jumlah Produk", "Actions"], l.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.spk_no)}</td><td>${fdate(s.tgl_spk)}</td><td>${esc(s.shift_names.join(", "))}</td><td style="text-align:center">${lab(s.status)}${prBadge(s)}</td><td style="text-align:center">${s.detail.length}</td>
-          <td class="ap-act ap-act-nowrap">${btn("info", "view", s.spk_no, "View")}${btn("secondary", "pdf", s.spk_no, "Print PDF")}${WAIT3.includes(s.status) ? btn("success", "release", s.spk_no, "Release") : ""}</td></tr>`).join(""), "No data available in table")) +
+          <td class="ap-act ap-act-nowrap">${btn("info", "view", s.spk_no, "View")}${btn("secondary", "pdf", s.spk_no, "Print PDF")}${WAIT3.includes(s.status) ? btn("warning", "edit", s.spk_no, "Edit") + btn("success", "release", s.spk_no, "Release") : ""}</td></tr>`).join(""), "No data available in table")) +
         '<p class="note">Tab: Menunggu Rilis = Material Requested / On Load / Confirmed; Released = sudah Released tanpa laporan produksi final; Closed Produksi = Released dan laporan produksi sudah final. Status Material On Load dan Material Confirmed berubah lewat Request List. Release bisa dilakukan dari status mana pun di tab Menunggu Rilis (Spk_material_model::release_spk). Badge PR berasal dari modul Laporan Produksi.</p>';
     },
     onField(el) {
@@ -98,6 +98,7 @@
       if (k === "shift") ff.shifts = [...document.querySelectorAll('#whBody [data-f="shift"]')].filter((c) => c.checked).map((c) => c.value);
       else if (k === "prod") { ff.detail[i].id_produk_fg = el.value; U.render(); }
       else if (k === "qty") { ff.detail[i].target_qty = pv(el) || 0; const d = dOf(ff.detail[i]), c = $("#tw" + i); if (c) c.textContent = d ? num(d.total_weight) : "0,00"; }
+      else if (k === "notes") ff.detail[i].notes = el.value;
       else ff[k] = el.value;
     },
     act: {
@@ -109,11 +110,20 @@
           const s = SPK(d.id); s.status = "Released"; W.save(); U.render(); done("SPK " + s.spk_no + " berhasil di-Release.");
         });
       },
-      add() { ff = { id: null, tgl_spk: W.today(), due_date: "", shifts: [], catatan: "", detail: [newDetail()] }; U.ui.mode = "form"; U.render(); },
+      add() { ff = { id: null, spk_no: "", tgl_spk: W.today(), due_date: "", shifts: [], catatan: "", detail: [newDetail()] }; U.ui.mode = "form"; U.render(); },
+      edit(d) {
+        const s = SPK(d.id);
+        if (!s || !WAIT3.includes(s.status)) { dlg("SPK tidak dapat diedit."); return; }
+        ff = { id: s.spk_no, tgl_spk: s.tgl_spk, due_date: s.due_date, shifts: [...s.shift_names], catatan: s.catatan, detail: s.detail.map((x) => ({ ...x })) };
+        U.ui.mode = "form"; U.render();
+      },
       addrow() { if (ff.detail.length >= 100) { dlg("Maksimal 100 baris produk dalam satu SPK."); return; } ff.detail.push(newDetail()); U.render(); },
       delrow(d) { if (ff.detail.length === 1) { dlg("Minimal harus ada 1 baris produk."); return; } ff.detail.splice(+d.id, 1); U.render(); },
       save() {
         const bad = (m) => dialog({ icon: "error", title: "Validasi Gagal", text: "Periksa form dan lengkapi data yang diperlukan. (" + m + ")" });
+        const spkNo = ff.id || ff.spk_no.trim();
+        if (!spkNo || spkNo.length > 30) { bad("SPK No wajib diisi, maksimal 30 karakter"); return; }
+        if (!ff.id && S().spk.some((s) => s.spk_no.toUpperCase() === spkNo.toUpperCase())) { bad("SPK No sudah digunakan"); return; }
         if (!ff.tgl_spk) { bad("Tanggal SPK wajib diisi"); return; }
         if (!ff.shifts.length) { bad("Shift wajib dipilih minimal satu"); return; }
         const det = ff.detail.map(dOf);
@@ -122,9 +132,16 @@
           if (det[i].target_qty < 1 || det[i].target_qty > 999999) { bad(`Baris ${i + 1}: Target Qty harus antara 1 - 999.999`); return; }
         }
         if (new Set(det.map((x) => x.id_produk_fg)).size !== det.length) { bad("Produk ini sudah dipilih di baris lain"); return; }
-        confirmThen({ icon: "question", title: "Konfirmasi", text: "Apakah Anda yakin ingin membuat SPK ini?", ok: "Ya", cancel: "Batal" }, () => {
-          S().spk.push({ spk_no: W.nextNo("spk"), tgl_spk: ff.tgl_spk, due_date: ff.due_date, shift_names: ff.shifts, catatan: ff.catatan, status: "Material Requested", detail: det, spkc: null, pr: null });
-          W.save(); U.ui.mode = "list"; U.ui.tab = "waiting"; U.render(); toast("SPK berhasil dibuat.", "ok");
+        confirmThen({ icon: "question", title: "Konfirmasi", text: ff.id ? "Apakah Anda yakin ingin mengubah SPK ini?" : "Apakah Anda yakin ingin membuat SPK ini?", ok: "Ya", cancel: "Batal" }, () => {
+          const data = { tgl_spk: ff.tgl_spk, due_date: ff.due_date, shift_names: ff.shifts, catatan: ff.catatan, detail: det };
+          if (ff.id) {
+            const s = SPK(ff.id);
+            if (!s || !WAIT3.includes(s.status)) { bad("SPK tidak dapat diedit."); return; }
+            Object.assign(s, data);
+          } else {
+            S().spk.push({ spk_no: spkNo, ...data, status: "Material Requested", is_delete: 0, spkc: null, pr: null });
+          }
+          W.save(); U.ui.mode = "list"; U.ui.tab = "waiting"; U.render(); toast(ff.id ? "SPK berhasil diubah." : "SPK berhasil dibuat.", "ok");
         });
       },
     },
@@ -135,11 +152,12 @@
         <div class="pr-f"><label class="ap-lbl">Nama Produk FG <span class="ap-req">*</span></label><select class="ap-sel ap-in" data-f="prod" data-i="${i}"><option value="">-- Pilih Produk --</option>${W.PRODUK.filter((p) => p.aktif || p.id === x.id_produk_fg).map((p) => `<option value="${p.id}"${x.id_produk_fg === p.id ? " selected" : ""}>${esc(p.nm)}</option>`).join("")}</select></div>
         <div class="pr-f"><label class="ap-lbl">Target Qty <span class="ap-req">*</span></label><input class="ap-in ap-in--num" inputmode="decimal" data-numfmt="1" data-f="qty" data-i="${i}" value="${esc(x.target_qty ? NumFmt.fmt(x.target_qty) : "")}" placeholder="0"></div>
         <div class="pr-f"><label class="ap-lbl">Berat Per Unit (Kg)</label><div class="ap-in ap-in--ro ap-in--num">${d ? num(d.berat_per_unit) : "0,00"}</div></div>
-        <div class="pr-f"><label class="ap-lbl">Total Weight (Kg)</label><div class="ap-in ap-in--ro ap-in--num" id="tw${i}">${d ? num(d.total_weight) : "0,00"}</div></div></div></div>`; }).join("");
-    return card("Create SPK Material", `<div class="pr-grid4">${field2("Tgl SPK", `<input class="ap-in" type="date" data-f="tgl_spk" value="${esc(ff.tgl_spk)}">`, 1)}${field2("Due Date", `<input class="ap-in" type="date" data-f="due_date" value="${esc(ff.due_date)}">`)}
+        <div class="pr-f"><label class="ap-lbl">Total Weight (Kg)</label><div class="ap-in ap-in--ro ap-in--num" id="tw${i}">${d ? num(d.total_weight) : "0,00"}</div></div></div>
+        <div class="pr-f" style="margin-top:12px"><label class="ap-lbl" for="spk_notes_${i}">Notes</label><textarea id="spk_notes_${i}" class="ap-in" data-f="notes" data-i="${i}" rows="2" placeholder="Product notes (optional)">${esc(x.notes || "")}</textarea></div></div>`; }).join("");
+    return card(ff.id ? "Edit SPK Material — " + esc(ff.id) : "Create SPK Material", `<div class="pr-grid4">${ff.id ? "" : field2("SPK No", `<input class="ap-in" data-f="spk_no" maxlength="30" value="${esc(ff.spk_no)}">`, 1)}${field2("Tgl SPK", `<input class="ap-in" type="date" data-f="tgl_spk" value="${esc(ff.tgl_spk)}">`, 1)}${field2("Due Date", `<input class="ap-in" type="date" data-f="due_date" value="${esc(ff.due_date)}">`)}
       ${field2("Shift Names", W.SHIFT.map((s) => `<label style="display:block;font-weight:400"><input type="checkbox" data-f="shift" value="${esc(s)}"${ff.shifts.includes(s) ? " checked" : ""}> ${esc(s)}</label>`).join(""), 1)}${field2("Catatan", txt("catatan", ff.catatan, { ph: "Catatan tambahan (opsional)", rows: 2 }))}</div>
       <div class="pr-sub-h" style="margin-top:14px"><h6>Daftar Produk</h6><button type="button" class="ap-btn ap-btn--sm ap-btn--primary" data-act="addrow">+ Add More Product</button></div>${rows}
-      <div class="cl-tools" style="margin-top:10px;justify-content:flex-end"><button type="button" class="ap-btn ap-btn--secondary" data-act="cancel">&#8592; Kembali</button><button type="button" class="ap-btn ap-btn--primary" data-act="save">Create SPK</button></div>`);
+      <div class="cl-tools" style="margin-top:10px;justify-content:flex-end"><button type="button" class="ap-btn ap-btn--secondary" data-act="cancel">&#8592; Kembali</button><button type="button" class="ap-btn ap-btn--primary" data-act="save">${ff.id ? "Update SPK" : "Create SPK"}</button></div>`);
   }
 
   /* ======================= 6. Request List (request_list) ======================= */
@@ -188,7 +206,7 @@
       const l = all.filter((s) => inTab(s, u.tab) && (!q || (s.spk_no + " " + s.shift_names.join(", ") + " " + s.status).toLowerCase().includes(q))).sort((a, b) => b.tgl_spk.localeCompare(a.tgl_spk) || b.spk_no.localeCompare(a.spk_no));
       const tabBtn = (id, label) => `<a class="${u.tab === id ? "is-on" : "is-off"}" data-act="tab" data-id="${id}" data-key="tab">${label} <span class="wh-tabs-count">${cnt(id)}</span></a>`;
       return card("Request List", `<div class="cl-tools" style="justify-content:space-between;border-bottom:1px solid #dee2e6;padding-bottom:8px"><span class="cl-tabs" style="border:0;margin:0">${tabBtn("waiting", "Menunggu Rilis")}${tabBtn("released", "Released")}${tabBtn("closed", "Closed Produksi")}${tabBtn("all", "Semua SPK")}</span>
-          <span style="display:flex;gap:4px"><input class="ap-in" data-enter="scan" data-f="scan" style="min-width:240px;font-weight:600" placeholder="Scan / Ketik No. Pack..." value="${esc(u.scan)}" autocomplete="off"><button type="button" class="ap-btn ap-btn--primary" data-act="scan">Scan</button><button type="button" class="ap-btn ap-btn--secondary" data-act="camera" title="Scan dengan Kamera">&#128247;</button></span></div>
+          <span style="display:flex;gap:4px"><input class="ap-in" data-enter="scan" data-f="scan" style="min-width:240px;font-weight:600" placeholder="Scan No. Pack / Kode Internal..." value="${esc(u.scan)}" autocomplete="off"><button type="button" class="ap-btn ap-btn--primary" data-act="scan">Scan</button><button type="button" class="ap-btn ap-btn--secondary" data-act="camera" title="Scan dengan Kamera">&#128247;</button></span></div>
           <div class="cl-tools"><input class="ap-in" data-u="q" placeholder="Search..." value="${esc(u.q)}"></div>` +
         tbl(["No", "SPK No", "Tgl SPK", "Shift Names", "Status", "Jumlah Produk", "Aksi"], l.map((s, i) => `<tr><td>${i + 1}</td><td>${esc(s.spk_no)}</td><td>${fdate(s.tgl_spk)}</td><td>${esc(s.shift_names.join(", "))}</td><td style="text-align:center">${rlStatus(s)}</td><td style="text-align:center">${s.detail.length}</td>
           <td class="ap-act ap-act-nowrap">${btn("info", "view", s.spk_no, "View Detail")}${btn("secondary", "pdf", s.spk_no, "Print SPK")}</td></tr>`).join(""), "No data available in table")) +

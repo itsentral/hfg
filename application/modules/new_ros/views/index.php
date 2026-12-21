@@ -90,6 +90,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             <th class="text-center">PO Number</th>
                             <th class="text-center">Supplier</th>
                             <th class="text-center">PIB Value (Rp)</th>
+                            <th class="text-center">Packing List Status</th>
                             <th class="text-center" width="8%">Status</th>
                             <th class="text-center" width="18%">Action</th>
                         </tr>
@@ -116,6 +117,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             <th class="text-center">ROS Number</th>
                             <th class="text-center">PO Number</th>
                             <th class="text-center">Supplier</th>
+                            <th class="text-center">Packing List Status</th>
                             <th class="text-center">Payment Type</th>
                             <th class="text-center">Description</th>
                             <th class="text-center">Nominal (Rp)</th>
@@ -125,7 +127,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                     </thead>
                     <tbody id="payment_process_body">
                         <tr>
-                            <td colspan="9" class="text-center text-muted py-3">Loading...</td>
+                            <td colspan="10" class="text-center text-muted py-3">Loading...</td>
                         </tr>
                     </tbody>
                 </table>
@@ -141,6 +143,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             <th class="text-center">PO Number</th>
                             <th class="text-center">Supplier</th>
                             <th class="text-center">PIB Value (Rp)</th>
+                            <th class="text-center">Packing List Status</th>
                             <th class="text-center" width="12%">Status</th>
                             <th class="text-center" width="12%">Action</th>
                         </tr>
@@ -203,9 +206,14 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
             {
                 data: 4
             }, {
-                data: 5
+                data: 5,
+                orderable: false
             }, {
-                data: 6
+                data: 6,
+                orderable: false
+            }, {
+                data: 7,
+                orderable: false
             }
         ];
 
@@ -279,7 +287,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
 
         function loadPaymentProcess() {
             var search = $('#search_payment').val() || '';
-            $('#payment_process_body').html('<tr><td colspan="9" class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary"></div> Loading...</td></tr>');
+            $('#payment_process_body').html('<tr><td colspan="10" class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary"></div> Loading...</td></tr>');
 
             $.ajax({
                 url: siteurl + 'new_ros/get_payment_process_list',
@@ -304,6 +312,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                                 html += '<td>' + rosLink + '</td>';
                                 html += '<td>' + poDisplay + '</td>';
                                 html += '<td>' + (ros.nm_supplier || '') + '</td>';
+                                html += '<td class="text-center">' + ros.packing_list_badge + '</td>';
                                 html += '<td colspan="5" class="text-center text-muted">No payment items.</td>';
                                 html += '</tr>';
                             } else {
@@ -314,6 +323,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                                         html += '<td class="align-middle" rowspan="' + rowspan + '">' + rosLink + '</td>';
                                         html += '<td class="align-middle" rowspan="' + rowspan + '">' + poDisplay + '</td>';
                                         html += '<td class="align-middle" rowspan="' + rowspan + '">' + (ros.nm_supplier || '') + '</td>';
+                                        html += '<td class="text-center align-middle" rowspan="' + rowspan + '">' + ros.packing_list_badge + '</td>';
                                     }
                                     html += '<td>' + (paymentTypeLabel[p.payment_type] || p.payment_type) + '</td>';
                                     html += '<td>' + (p.keterangan || '-') + '</td>';
@@ -354,12 +364,12 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             no++;
                         });
                     } else {
-                        html = '<tr><td colspan="9" class="text-center text-muted py-3">No data in payment process.</td></tr>';
+                        html = '<tr><td colspan="10" class="text-center text-muted py-3">No data in payment process.</td></tr>';
                     }
                     $('#payment_process_body').html(html);
                 },
                 error: function() {
-                    $('#payment_process_body').html('<tr><td colspan="9" class="text-center text-danger py-3">Failed to load data.</td></tr>');
+                    $('#payment_process_body').html('<tr><td colspan="10" class="text-center text-danger py-3">Failed to load data.</td></tr>');
                 }
             });
         }
@@ -521,6 +531,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
             var id = $(this).data('id');
             currentCloseRosId = id;
 
+            $('#btn_confirm_close_ros').prop('disabled', true);
             $('#modal_close_ros_id').text(id);
             $('#modal_close_ros_body').html(
                 '<div class="text-center py-4">' +
@@ -538,8 +549,20 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                 },
                 dataType: 'json',
                 success: function(res) {
+                    if (currentCloseRosId !== id) return;
                     if (res.status == 1) {
-                        $('#modal_close_ros_body').html(buildPreviewHtml(res));
+                        var packing = res.packing_validation;
+                        var ready = packing && packing.status === 'complete';
+                        var notice = '';
+                        if (!ready) {
+                            var errors = packing ? packing.errors : ['Packing list verification is unavailable.'];
+                            notice = '<div class="alert alert-danger"><strong>Packing list is incomplete.</strong><ul class="mb-0">' +
+                                errors.slice(0, 20).map(function(error) { return '<li>' + $('<div>').text(error).html() + '</li>'; }).join('') +
+                                (errors.length > 20 ? '<li>And ' + (errors.length - 20) + ' more errors.</li>' : '') +
+                                '</ul></div>';
+                        }
+                        $('#modal_close_ros_body').html(notice + buildPreviewHtml(res));
+                        $('#btn_confirm_close_ros').prop('disabled', !ready);
 
                         // PO Lokal: sembunyikan kolom biaya impor (BM, LS, Insurance, Others)
                         if (res.loi && String(res.loi).toLowerCase() === 'lokal') {
@@ -563,7 +586,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
         });
 
         $('#btn_confirm_close_ros').on('click', function() {
-            if (!currentCloseRosId) return;
+            if (!currentCloseRosId || $(this).prop('disabled')) return;
 
             Swal.fire({
                 title: 'Close ROS ' + currentCloseRosId + '?',
@@ -583,6 +606,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                     data: {
                         id_ros: currentCloseRosId
                     },
+                    dataType: 'json',
                     beforeSend: function() {
                         Swal.fire({
                             title: 'Processing...',

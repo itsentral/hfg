@@ -7,6 +7,8 @@ class Spk_material extends Admin_Controller
     protected $managePermission = 'Spk_Material.Manage';
     protected $addPermission    = 'Spk_Material.Add';
 
+    private const UNRELEASED_STATUSES = ['Material Requested', 'Material On Load', 'Material Confirmed'];
+
     protected $id_user;
     protected $username;
     protected $datetime;
@@ -57,8 +59,9 @@ class Spk_material extends Admin_Controller
     public function edit($spk_no = null)
     {
         $this->auth->restrict($this->managePermission);
+        $spk_no = $this->input->get('spk_no') ?? rawurldecode((string) $spk_no);
 
-        if (!$spk_no) {
+        if ($spk_no === '') {
             redirect('spk_material');
         }
 
@@ -70,10 +73,9 @@ class Spk_material extends Admin_Controller
         }
 
         // Validate editable status
-        $editable_statuses = ['Material Requested', 'Material Confirmed'];
-        if (!in_array($spk['status'], $editable_statuses ?? [])) {
+        if (!in_array($spk['status'], self::UNRELEASED_STATUSES, true)) {
             $this->session->set_flashdata('error', 'SPK cannot be edited because of its status: ' . $spk['status']);
-            redirect('spk_material/view/' . $spk_no);
+            redirect('spk_material/view?spk_no=' . rawurlencode($spk_no));
         }
 
         $data['mode'] = 'edit';
@@ -90,8 +92,9 @@ class Spk_material extends Admin_Controller
     public function view($spk_no = null)
     {
         $this->auth->restrict($this->viewPermission);
+        $spk_no = $this->input->get('spk_no') ?? rawurldecode((string) $spk_no);
 
-        if (!$spk_no) {
+        if ($spk_no === '') {
             $this->session->set_flashdata('error', 'SPK not found.');
             redirect('spk_material');
         }
@@ -130,8 +133,16 @@ class Spk_material extends Admin_Controller
         $shift_names = $this->input->post('shift_names');
         $catatan    = $this->input->post('catatan');
         $products   = $this->input->post('products');
+        $postedSpkNo = $this->input->post('spk_no');
+        $spk_no     = is_string($postedSpkNo) ? trim($postedSpkNo) : '';
 
         // ===== VALIDASI (dilakukan SEBELUM transaction) =====
+        if ($spk_no === '' || mb_strlen($spk_no, 'UTF-8') > 30 || preg_match('/[\x00-\x1F\x7F]/', $spk_no)) {
+            return $this->_json(['status' => 0, 'message' => 'SPK No. is required and must be at most 30 characters.']);
+        }
+        if ($mode !== 'edit' && $this->Spk_material_model->spk_number_exists($spk_no)) {
+            return $this->_json(['status' => 0, 'message' => 'SPK No. is already in use.']);
+        }
         if (empty($tgl_spk)) {
             return $this->_json(['status' => 0, 'message' => 'SPK Date is required.']);
         }
@@ -158,6 +169,10 @@ class Spk_material extends Admin_Controller
                 return $this->_json(['status' => 0, 'message' => "Row {$line_num}: Target Qty must be between 1 - 999,999."]);
             }
 
+            if (isset($prod['notes']) && (!is_string($prod['notes']) || strlen($prod['notes']) > 65535)) {
+                return $this->_json(['status' => 0, 'message' => "Row {$line_num}: Notes are invalid or too long."]);
+            }
+
             // Check duplicate product
             if (in_array($prod['id_produk_fg'], $product_ids ?? [])) {
                 return $this->_json(['status' => 0, 'message' => "Row {$line_num}: This product has already been selected in another row."]);
@@ -174,15 +189,6 @@ class Spk_material extends Admin_Controller
             return $this->_json(['status' => 0, 'message' => 'BOM has not been created for product: ' . implode(', ', $no_bom_products ?? [])]);
         }
 
-        // Validasi edit: cek SPK exist dan editable SEBELUM transaction
-        if ($mode === 'edit') {
-            $spk_no = $this->input->post('spk_no');
-            $spk = $this->Spk_material_model->get_spk($spk_no);
-            if (!$spk || !in_array($spk['status'], ['Material Requested', 'Material Confirmed'])) {
-                return $this->_json(['status' => 0, 'message' => 'SPK cannot be edited.']);
-            }
-        }
-
         // ===== BUILD DATA =====
         $details = [];
         $total_target_qty = 0;
@@ -191,6 +197,7 @@ class Spk_material extends Admin_Controller
         foreach ($products as $i => $prod) {
             $t_qty = (int) $prod['target_qty'];
             $t_weight = (float) (isset($prod['total_weight']) ? $prod['total_weight'] : 0);
+            $notes = trim($prod['notes'] ?? '');
 
             $details[] = [
                 'spk_no'        => '', // akan diisi setelah generate/dapat spk_no
@@ -201,19 +208,37 @@ class Spk_material extends Admin_Controller
                 'target_qty'    => $t_qty,
                 'berat_per_unit'=> (float) (isset($prod['berat_per_unit']) ? $prod['berat_per_unit'] : 0),
                 'total_weight'  => $t_weight,
+                'notes'         => $notes === '' ? null : $notes,
             ];
 
             $total_target_qty += $t_qty;
             $total_weight_header += $t_weight;
         }
 
-        // ===== TRANSACTION (hanya operasi write DB) =====
+        // ===== TRANSACTION =====
         $this->db->trans_begin();
 
         if ($mode === 'edit') {
+            $spk = $this->db->query(
+                'SELECT * FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 FOR UPDATE',
+                [$spk_no]
+            )->row_array();
+            if (!$spk || !in_array($spk['status'], self::UNRELEASED_STATUSES, true)) {
+                $this->db->trans_rollback();
+                return $this->_json(['status' => 0, 'message' => 'SPK cannot be edited.']);
+            }
+
+            $oldDetails = $this->db->get_where('tr_spk_material_detail', ['spk_no' => $spk_no])->result_array();
+            $oldByProduct = array_column($oldDetails, null, 'id_produk_fg');
+            $submittedNotes = array_column($products, 'notes', 'id_produk_fg');
+
             // Set spk_no di details
             foreach ($details as &$d) {
                 $d['spk_no'] = $spk_no;
+                // Jaga notes lama jika request dari form versi sebelumnya tidak menyertakan field notes.
+                if (!array_key_exists($d['id_produk_fg'], $submittedNotes)) {
+                    $d['notes'] = $oldByProduct[$d['id_produk_fg']]['notes'] ?? null;
+                }
             }
             unset($d);
 
@@ -222,7 +247,7 @@ class Spk_material extends Admin_Controller
             $this->Spk_material_model->insert_spk_details($details);
 
             // Update header
-            $this->Spk_material_model->update_spk_header($spk_no, [
+            $headerUpdate = [
                 'tgl_spk'      => $tgl_spk,
                 'due_date'     => !empty($due_date) ? $due_date : null,
                 'shift_ids'    => $shift_ids,
@@ -232,20 +257,23 @@ class Spk_material extends Admin_Controller
                 'catatan'      => $catatan,
                 'updated_by'   => $this->id_user,
                 'updated_at'   => $this->datetime,
-            ]);
+            ];
+            $this->Spk_material_model->update_spk_header($spk_no, $headerUpdate);
+
+            $logPayload = [
+                'old' => $spk,
+                'new' => array_merge($spk, $headerUpdate),
+                'detail_changes' => $this->build_detail_changes($oldDetails, $details),
+            ];
 
         } else {
-            // CREATE MODE — generate SPK No dengan lock untuk race condition
-            $spk_no = $this->Spk_material_model->generate_spk_no_locked();
-
             // Set spk_no di details
             foreach ($details as &$d) {
                 $d['spk_no'] = $spk_no;
             }
             unset($d);
 
-            // Insert header
-            $this->Spk_material_model->insert_spk_header([
+            $headerData = [
                 'spk_no'      => $spk_no,
                 'tgl_spk'     => $tgl_spk,
                 'due_date'    => !empty($due_date) ? $due_date : null,
@@ -255,9 +283,22 @@ class Spk_material extends Admin_Controller
                 'total_weight' => $total_weight_header,
                 'catatan'     => $catatan,
                 'status'      => 'Material Requested',
+                'is_delete'   => 0,
                 'created_by'  => $this->id_user,
                 'created_at'  => $this->datetime,
-            ]);
+            ];
+
+            // PK spk_no tetap menjaga keunikan saat dua request masuk bersamaan.
+            $dbDebug = $this->db->db_debug;
+            $this->db->db_debug = false;
+            $inserted = $this->Spk_material_model->insert_spk_header($headerData);
+            $dbError = $this->db->error();
+            $this->db->db_debug = $dbDebug;
+            if (!$inserted) {
+                $this->db->trans_rollback();
+                write_log('SPK Material', 'Save SPK Material', 'Gagal menyimpan SPK Material: ' . $spk_no, $this->input->post(), null, 0);
+                return $this->_json(['status' => 0, 'message' => (int) $dbError['code'] === 1062 ? 'SPK No. is already in use.' : 'Failed to save SPK. Please try again.']);
+            }
 
             // Insert details
             $this->Spk_material_model->insert_spk_details($details);
@@ -270,10 +311,39 @@ class Spk_material extends Admin_Controller
         }
 
         $this->db->trans_commit();
-        write_log('SPK Material', 'Save SPK Material', 'Berhasil menyimpan SPK Material: ' . $spk_no . ' (' . $mode . ')', $this->input->post(), null, 1);
+        write_log('SPK Material', $mode === 'edit' ? 'Edit' : 'Save SPK Material', 'Berhasil menyimpan SPK Material: ' . $spk_no . ' (' . $mode . ')', $logPayload ?? $this->input->post(), null, 1);
 
         $msg = ($mode === 'edit') ? 'SPK updated successfully.' : 'SPK created successfully.';
         return $this->_json(['status' => 1, 'message' => $msg, 'spk_no' => $spk_no]);
+    }
+
+    private function build_detail_changes($oldDetails, $newDetails)
+    {
+        $oldByProduct = array_column($oldDetails, null, 'id_produk_fg');
+        $newByProduct = array_column($newDetails, null, 'id_produk_fg');
+        $productIds = array_unique(array_merge(array_keys($oldByProduct), array_keys($newByProduct)));
+        $fields = array_fill_keys(['urut', 'id_produk_fg', 'nm_produk_fg', 'no_uniq_id', 'target_qty', 'berat_per_unit', 'total_weight'], null);
+        $changes = [];
+
+        foreach ($productIds as $productId) {
+            $old = $oldByProduct[$productId] ?? [];
+            $new = $newByProduct[$productId] ?? [];
+            $name = $new['nm_produk_fg'] ?? $old['nm_produk_fg'] ?? '';
+            $prefix = 'Item [' . $productId . ' - ' . $name . '] - ';
+            $diff = calculate_log_diff(array_replace($fields, array_intersect_key($old, $fields)), array_replace($fields, array_intersect_key($new, $fields)));
+
+            foreach ($diff as $field => $change) {
+                $changes[$prefix . ucwords(str_replace('_', ' ', $field))] = $change;
+            }
+
+            $oldNotes = $old['notes'] ?? null;
+            $newNotes = $new['notes'] ?? null;
+            if ((string) $oldNotes !== (string) $newNotes) {
+                $changes[$prefix . 'Notes'] = ['old' => $oldNotes, 'new' => $newNotes];
+            }
+        }
+
+        return $changes;
     }
 
     // ---------------------------------------------------------------
@@ -341,11 +411,12 @@ class Spk_material extends Admin_Controller
             $display_spk_no = htmlspecialchars((string) $row['spk_no'], ENT_QUOTES, 'UTF-8');
 
             $actions = [];
-            $actions[] = '<a href="'.site_url('spk_material/view/'.$safe_spk_no).'" class="btn btn-sm btn-info text-white text-nowrap" title="View"><i class="fa fa-eye me-1"></i> View</a>';
-            $actions[] = '<a href="'.site_url('spk_material/print_pdf/'.$safe_spk_no).'" target="_blank" class="btn btn-sm btn-secondary text-nowrap" title="Print PDF"><i class="fa fa-print me-1"></i> Print PDF</a>';
+            $actions[] = '<a href="'.site_url('spk_material/view').'?spk_no='.$safe_spk_no.'" class="btn btn-sm btn-info text-white text-nowrap" title="View"><i class="fa fa-eye me-1"></i> View</a>';
+            $actions[] = '<a href="'.site_url('spk_material/print_pdf').'?spk_no='.$safe_spk_no.'" target="_blank" class="btn btn-sm btn-secondary text-nowrap" title="Print PDF"><i class="fa fa-print me-1"></i> Print PDF</a>';
 
-            // Tombol Release untuk SPK yang belum dirilis
-            if ($this->auth->has_permission($this->managePermission) && in_array($row['status'], ['Material Requested', 'Material On Load', 'Material Confirmed'], true)) {
+            // Tombol Edit dan Release untuk SPK yang belum dirilis
+            if ($this->auth->has_permission($this->managePermission) && in_array($row['status'], self::UNRELEASED_STATUSES, true)) {
+                $actions[] = '<a href="'.site_url('spk_material/edit').'?spk_no='.$safe_spk_no.'" class="btn btn-sm btn-warning text-nowrap" title="Edit"><i class="fa fa-edit me-1"></i> Edit</a>';
                 $actions[] = '<button type="button" class="btn btn-sm btn-success btn-release-spk text-nowrap" data-spk="'.$display_spk_no.'" title="Release SPK"><i class="fa fa-check-circle me-1"></i> Release</button>';
             }
 
@@ -380,7 +451,7 @@ class Spk_material extends Admin_Controller
     {
         $this->auth->restrict($this->managePermission);
 
-        $spk_no = trim((string) $this->input->post('spk_no', TRUE));
+        $spk_no = trim((string) $this->input->post('spk_no'));
         $res = $this->Spk_material_model->release_spk($spk_no, $this->id_user);
 
         if (empty($res['status'])) {
@@ -534,8 +605,9 @@ class Spk_material extends Admin_Controller
     public function print_pdf($spk_no = null)
     {
         $this->auth->restrict($this->viewPermission);
+        $spk_no = $this->input->get('spk_no') ?? rawurldecode((string) $spk_no);
 
-        if (!$spk_no) {
+        if ($spk_no === '') {
             $this->session->set_flashdata('error', 'SPK not found.');
             redirect('spk_material');
         }

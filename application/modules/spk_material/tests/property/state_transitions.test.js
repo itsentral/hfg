@@ -15,8 +15,8 @@ const fc = require('fast-check');
 // State Machine Logic (replicates controller's transition logic)
 // ---------------------------------------------------------------
 
-const ALL_STATUSES = ['Material Requested', 'Material Confirmed', 'Released', 'Cancelled'];
-const EDITABLE_STATUSES = ['Material Requested', 'Material Confirmed'];
+const ALL_STATUSES = ['Material Requested', 'Material On Load', 'Material Confirmed', 'Released', 'Cancelled'];
+const EDITABLE_STATUSES = ['Material Requested', 'Material On Load', 'Material Confirmed'];
 const TERMINAL_STATUSES = ['Released', 'Cancelled'];
 const ALLOWED_TRANSITIONS = {
   'Material Requested': ['Material Confirmed', 'Cancelled'],
@@ -290,7 +290,7 @@ describe('Feature: spk-material, Property 8: Editability Determined by Status', 
 
   // Property 8.1: SPK with editable status must be editable
   // **Validates: Requirements 8.7**
-  it('should allow editing when status is "Material Requested" or "Material Confirmed"', () => {
+  it('should allow editing when status is "Material Requested", "Material On Load", or "Material Confirmed"', () => {
     fc.assert(
       fc.property(
         editableStatusArb,
@@ -350,21 +350,9 @@ describe('Feature: spk-material, Property 8: Editability Determined by Status', 
     );
   });
 
-  // Property 8.5: Editability aligns with transition possibility
-  it('should be editable if and only if the status has possible outgoing transitions', () => {
-    fc.assert(
-      fc.property(
-        statusArb,
-        (status) => {
-          const editable = isEditable(status);
-          const hasTransitions = (ALLOWED_TRANSITIONS[status] || []).length > 0;
-
-          // Editable statuses should have allowed transitions
-          // Terminal statuses should not have allowed transitions
-          expect(editable).toBe(hasTransitions);
-        }
-      ),
-      { numRuns: 100 }
-    );
+  // Property 8.5: Request List handles the Material On Load workflow.
+  it('should allow editing Material On Load independently of the update_status endpoint', () => {
+    expect(isEditable('Material On Load')).toBe(true);
+    expect(attemptTransition('Material On Load', 'Released').success).toBe(false);
   });
 });
