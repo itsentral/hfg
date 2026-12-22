@@ -620,8 +620,9 @@
     const d = U().bomDraft;
     if (!d) return bomList();
     const p = PC.productById(d.productId);
-    const free = S().products.filter((x) => !bomOf(x.id).length || x.id === d.originalProductId);
-    const prodOpts = [{ v: "", l: "-- Pilih Produk --" }].concat(free.map((x) => ({ v: x.id, l: prodLabel(x) })));
+    const prodOpts = [{ v: "", l: "-- Pilih Produk --" }].concat(S().products.map((x) => ({
+      v: x.id, l: prodLabel(x) + (x.id !== d.originalProductId && bomOf(x.id).length ? " — BOM already exists" : "")
+    })));
     const used = (i) => d.rows.filter((_, j) => j !== i).map((r) => r.materialId);
     const rows = d.rows.map((r, i) => {
       const mat = PC.materialById(r.materialId);
@@ -690,7 +691,13 @@
     onChange(path) {
       const d = U().bomDraft;
       if (!d) return;
-      if (path === "ui.bomDraft.productId" && d.isNew) d.rows.forEach((r, i) => { r.uniq = `Type ${prodNo(d.productId)}.${i + 1}`; });
+      if (path === "ui.bomDraft.productId") {
+        if (d.productId !== d.originalProductId && bomOf(d.productId).length) {
+          dlg({ icon: "warning", title: "Produk sudah memiliki BOM aktif", text: "Pilih produk lain untuk menyimpan BOM." });
+          return;
+        }
+        if (d.isNew) d.rows.forEach((r, i) => { r.uniq = `Type ${prodNo(d.productId)}.${i + 1}`; });
+      }
     },
     act: Object.assign({
       bomsync() {
@@ -728,9 +735,14 @@
           const uniq = r.uniq && r.uniq !== "—" ? r.uniq : `Type ${prodNo(d.productId)}.${i + 1}`;
           return { id: r.id, uniq, productId: d.productId, materialId: r.materialId, qty: 1, updated: o && o.productId === d.productId && o.materialId === r.materialId ? o.updated : PC.today(), by: "Engineering" };
         });
-        S().boms = S().boms.filter((b) => b.productId !== d.originalProductId).concat(saved);
-        U().flash = "BOM berhasil disimpan.";
-        U().bomDraft = null; BV().mode = "list";
+        dlg({ icon: "warning", title: "Simpan BOM?", text: "Simpan BOM untuk produk yang dipilih?", confirmText: "Ya, Simpan", cancelText: "Batal" }).then((ok) => {
+          if (!ok) return;
+          if (d.productId !== d.originalProductId && bomOf(d.productId).length) { bomErr("Produk sudah memiliki BOM aktif."); return; }
+          S().boms = S().boms.filter((b) => b.productId !== d.originalProductId).concat(saved);
+          U().flash = "BOM berhasil disimpan.";
+          U().bomDraft = null; BV().mode = "list";
+          PC.save(); window.PC_SHELL.render();
+        });
       },
       bomdel(d) {
         const pid = d.p, ids = bomOf(pid).map((b) => b.id);

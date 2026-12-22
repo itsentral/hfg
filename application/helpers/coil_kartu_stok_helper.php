@@ -14,11 +14,7 @@ if (!function_exists('kartu_stok_extract_parent_spk')) {
         if ($clean === '') {
             return '';
         }
-        if (strpos((string) $clean, '/') !== false) {
-            $parts = explode('/', (string) $clean, 2);
-            return trim((string) $parts[0]);
-        }
-        return $clean;
+        return preg_replace('~/TRS-[0-9]+$~', '', $clean);
     }
 }
 

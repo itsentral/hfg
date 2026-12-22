@@ -10,7 +10,6 @@ $tgl_spk    = $is_edit ? $spk['tgl_spk'] : date('Y-m-d');
 $due_date   = $is_edit ? (isset($spk['due_date']) ? $spk['due_date'] : '') : '';
 $shift_ids  = $is_edit ? (isset($spk['shift_ids']) ? $spk['shift_ids'] : '') : '';
 $shift_names = $is_edit ? (isset($spk['shift_names']) ? $spk['shift_names'] : '') : '';
-$catatan    = $is_edit ? $spk['catatan'] : '';
 ?>
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
@@ -138,39 +137,35 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
         <div class="card-body">
 
             <?php if ($is_edit): ?>
-                <div class="p-3 bg-light border rounded mb-4">
-                    <div class="d-flex flex-wrap align-items-center gap-4">
-                        <div>
-                            <small class="text-muted d-block text-uppercase fw-bold" style="font-size:10px;">SPK No.</small>
-                            <span class="fs-6 fw-bold text-dark"><?= htmlspecialchars((string) $spk_no) ?></span>
-                        </div>
-                        <div class="border-start ps-4">
-                            <small class="text-muted d-block text-uppercase fw-bold" style="font-size:10px;">Status</small>
-                            <?php
-                            $status_badges = ['Material Requested' => 'bg-warning text-dark', 'Material Confirmed' => 'bg-info text-dark', 'Released' => 'bg-success'];
-                            $badge = isset($status_badges[(string) ($spk['status'] ?? '')]) ? $status_badges[(string) ($spk['status'] ?? '')] : 'bg-secondary';
-                            ?>
-                            <span class="badge <?= $badge ?>"><?= htmlspecialchars((string) $spk['status']) ?></span>
-                        </div>
-                    </div>
+                <?php
+                $status_badges = [
+                    'Material Requested' => 'bg-warning text-dark',
+                    'Material On Load' => 'bg-primary',
+                    'Material Confirmed' => 'bg-info text-dark',
+                    'Released' => 'bg-success',
+                ];
+                $badge = $status_badges[$spk['status'] ?? ''] ?? 'bg-secondary';
+                ?>
+                <div class="d-flex justify-content-end align-items-center gap-2 mb-3">
+                    <span class="text-muted small">Status</span>
+                    <span class="badge <?= $badge ?>"><?= htmlspecialchars((string) $spk['status']) ?></span>
                 </div>
             <?php endif; ?>
 
             <form id="formSpk">
                 <input type="hidden" name="mode" value="<?= $mode ?>">
                 <?php if ($is_edit): ?>
-                    <input type="hidden" id="spk_no" name="spk_no" value="<?= htmlspecialchars((string) $spk_no, ENT_QUOTES, 'UTF-8') ?>">
+                    <input type="hidden" id="original_spk_no" name="original_spk_no" value="<?= htmlspecialchars((string) $spk_no, ENT_QUOTES, 'UTF-8') ?>">
                 <?php endif; ?>
 
                 <!-- Header Fields -->
                 <div class="row g-3 mb-4">
-                    <?php if ($is_add): ?>
-                        <div class="col-md-3">
-                            <label class="form-label" for="spk_no">SPK No <span class="text-danger">*</span></label>
-                            <input type="text" id="spk_no" name="spk_no" class="form-control" maxlength="30"
-                                placeholder="Enter SPK No" required>
-                        </div>
-                    <?php endif; ?>
+                    <div class="col-md-3">
+                        <label class="form-label" for="spk_no">SPK No <span class="text-danger">*</span></label>
+                        <input type="text" id="spk_no" name="spk_no" class="form-control" maxlength="30"
+                            value="<?= htmlspecialchars((string) $spk_no, ENT_QUOTES, 'UTF-8') ?>"
+                            placeholder="Enter SPK No" required>
+                    </div>
                     <div class="col-md-3">
                         <label class="form-label">SPK Date <span class="text-danger">*</span></label>
                         <input type="text" id="tgl_spk" name="tgl_spk" class="form-control"
@@ -186,11 +181,6 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
                         <select id="header_shift" class="form-select" multiple="multiple"></select>
                         <input type="hidden" id="shift_ids" name="shift_ids" value="<?= htmlspecialchars((string) $shift_ids) ?>">
                         <input type="hidden" id="shift_names" name="shift_names" value="<?= htmlspecialchars((string) $shift_names) ?>">
-                    </div>
-                    <div class="<?= $is_add ? 'col-md-12' : 'col-md-3' ?>">
-                        <label class="form-label">Notes</label>
-                        <textarea id="catatan" name="catatan" class="form-control" rows="1"
-                            placeholder="Additional notes (optional)"><?= htmlspecialchars((string) $catatan) ?></textarea>
                     </div>
                 </div>
 
@@ -546,7 +536,7 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
         var isValid = true;
         var products = [];
 
-        if (MODE === 'add' && !$('#spk_no').val().trim()) {
+        if (!$('#spk_no').val().trim()) {
             markInvalid('#spk_no', 'SPK No is required.');
             isValid = false;
         }
@@ -619,7 +609,9 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
         Swal.fire({
             icon: 'question',
             title: 'Confirmation',
-            text: MODE === 'edit' ? 'Are you sure you want to update this SPK?' : 'Are you sure you want to create this SPK?',
+            text: MODE === 'edit' && $('#original_spk_no').val() !== $('#spk_no').val().trim()
+                ? 'Change SPK No. from ' + $('#original_spk_no').val() + ' to ' + $('#spk_no').val().trim() + '?'
+                : (MODE === 'edit' ? 'Are you sure you want to update this SPK?' : 'Are you sure you want to create this SPK?'),
             showCancelButton: true,
             confirmButtonText: 'Yes, Save',
             cancelButtonText: 'Cancel',
@@ -633,11 +625,11 @@ $catatan    = $is_edit ? $spk['catatan'] : '';
             var formData = {
                 mode: MODE,
                 spk_no: $('#spk_no').val().trim(),
+                original_spk_no: MODE === 'edit' ? $('#original_spk_no').val() : '',
                 tgl_spk: $('#tgl_spk').val(),
                 due_date: $('#due_date').val(),
                 shift_ids: $('#shift_ids').val(),
                 shift_names: $('#shift_names').val(),
-                catatan: $('#catatan').val(),
                 products: products
             };
 
