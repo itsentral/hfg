@@ -26,12 +26,15 @@ $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
             <div class="row mb-4">
                 <div class="col-md-6 mb-3 mb-md-0">
                     <label class="form-label fw-bold">Produk FG <span class="text-danger">*</span></label>
-                    <select name="id_produk" id="select-produk" class="form-select select2-produk" required <?= $is_edit ? 'disabled' : '' ?>>
+                    <select name="id_produk" id="select-produk" class="form-select select2-produk" required>
                         <option value="">-- Select Product --</option>
-                        <?php foreach ($produk_list as $idx => $p): ?>
+                        <?php foreach ($produk_list as $p): ?>
+                            <?php
+                            $own_bom = $is_edit && (string) $p->existing_bom_id === (string) $bom->id;
+                            $used_by_other_bom = !empty($p->existing_bom_id) && !$own_bom;
+                            ?>
                             <option value="<?= htmlspecialchars((string) $p->code_lv4) ?>"
-                                data-bom-id="<?= !empty($p->existing_bom_id) ? str_pad((string) $p->existing_bom_id, 3, '0', STR_PAD_LEFT) : '' ?>"
-                                data-idx="<?= str_pad($idx + 1, 3, '0', STR_PAD_LEFT) ?>"
+                                <?= $used_by_other_bom ? 'disabled' : '' ?>"
                                 data-nama="<?= htmlspecialchars((string) $p->nama) ?>"
                                 data-trade="<?= htmlspecialchars(!empty($p->trade_name) ? $p->trade_name : $p->nama) ?>"
                                 <?= ($is_edit && $bom->id_produk == $p->code_lv4) ? 'selected' : '' ?>>
@@ -39,12 +42,10 @@ $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
                                 <?php if ($p->nm_lv1 || $p->nm_lv2): ?>
                                     (<?= htmlspecialchars(implode(' / ', array_filter([$p->nm_lv1, $p->nm_lv2, $p->nm_lv3]))) ?>)
                                 <?php endif; ?>
+                                <?= $used_by_other_bom ? ' — BOM already exists' : '' ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <?php if ($is_edit): ?>
-                        <input type="hidden" name="id_produk" value="<?= htmlspecialchars((string) $bom->id_produk) ?>">
-                    <?php endif; ?>
                     <input type="hidden" name="nm_produk" id="nm_produk" value="<?= $is_edit ? htmlspecialchars((string) $bom->nm_produk) : '' ?>">
                 </div>
                 <div class="col-md-6">
@@ -168,8 +169,7 @@ $(document).ready(function() {
 
     var materialList = <?= json_encode($material_list) ?>;
     var rowIndex = <?= ($is_edit && !empty($details)) ? count($details ?? []) : 0 ?>;
-    var defaultBomNumStr = '<?= $bom_num_str ?>';
-    var currentBomNumStr = defaultBomNumStr;
+    var currentBomNumStr = '<?= $bom_num_str ?>';
 
     // Helper untuk merefresh nomor urut & No. Uniq ID secara otomatis
     function refreshRowNumbers() {
@@ -204,18 +204,8 @@ $(document).ready(function() {
         var opt = $(this).find(':selected');
         var nama = opt.data('nama') || '';
         var trade = opt.data('trade') || nama;
-        var existingBomId = opt.data('bom-id');
-
         $('#nm_produk').val(nama);
         $('#trade-name-produk').val(trade);
-
-        if (existingBomId) {
-            currentBomNumStr = existingBomId;
-        } else {
-            currentBomNumStr = defaultBomNumStr;
-        }
-
-        refreshRowNumbers();
     });
 
     // Fungsi hitung Berat/Meter
@@ -417,6 +407,16 @@ $(document).ready(function() {
 
     // Validasi form submit
     $('#form-bom').on('submit', function(e) {
+        var product = $('#select-produk').find(':selected');
+        if (!product.val() || product.prop('disabled')) {
+            e.preventDefault();
+            if (typeof Swal !== 'undefined') {
+                Swal.fire('Failed', 'Select a product that does not have another active BOM.', 'error');
+            } else {
+                alert('Select a product that does not have another active BOM.');
+            }
+            return false;
+        }
         if ($('#tbody-variant tr').length === 0) {
             e.preventDefault();
             alert('Add at least 1 material variant.');

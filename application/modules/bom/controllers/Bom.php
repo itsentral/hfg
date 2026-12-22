@@ -125,17 +125,21 @@ class Bom extends Admin_Controller
     {
         $id_bom    = $this->input->post('id_bom');
         $id_produk = $this->input->post('id_produk');
-        $nm_produk = $this->input->post('nm_produk');
-
-        if (empty($id_produk)) {
+        if ($id_bom !== null && $id_bom !== '' && (!is_scalar($id_bom) || !ctype_digit((string) $id_bom) || (int) $id_bom < 1)) {
+            $this->session->set_flashdata('error', 'Invalid BOM ID.');
+            redirect('bom');
+            return;
+        }
+        $return_url = $id_bom ? 'bom/edit/' . $id_bom : 'bom/add';
+        if (!is_string($id_produk) || trim($id_produk) === '') {
             $this->session->set_flashdata('error', 'A product is required');
-            redirect('bom/add');
+            redirect($return_url);
+            return;
         }
 
         $header = [
             'id'         => $id_bom,
             'id_produk'  => $id_produk,
-            'nm_produk'  => $nm_produk,
             'created_by' => $this->auth->user_id(),
         ];
 
@@ -148,7 +152,7 @@ class Bom extends Admin_Controller
             if (!empty($d['id_material'])) {
                 if (in_array($d['id_material'], $material_set ?? [])) {
                     $this->session->set_flashdata('error', 'The same material cannot be used twice on this product.');
-                    redirect($id_bom ? 'bom/edit/' . $id_bom : 'bom/add');
+                    redirect($return_url);
                 }
                 $material_set[] = $d['id_material'];
 
@@ -156,13 +160,13 @@ class Bom extends Admin_Controller
                 $bpm_raw = isset($d['berat_per_meter']) ? trim((string) $d['berat_per_meter']) : '';
                 if ($bpm_raw !== '' && (!is_numeric($bpm_raw) || (float) $bpm_raw < 0 || (float) $bpm_raw >= 100000000)) {
                     $this->session->set_flashdata('error', 'Material Weight/Meter ' . $d['id_material'] . ' must be a number of 0 or more (maximum 99,999,999).');
-                    redirect($id_bom ? 'bom/edit/' . $id_bom : 'bom/add');
+                    redirect($return_url);
                 }
                 $uniq = !empty($d['no_uniq_id']) ? trim((string) $d['no_uniq_id']) : '';
                 if (!empty($uniq)) {
                     if (in_array($uniq, $uniq_set ?? [])) {
                         $this->session->set_flashdata('error', "No. Uniq ID (Varian BOM) '{$uniq}' cannot be duplicated on the same product.");
-                        redirect($id_bom ? 'bom/edit/' . $id_bom : 'bom/add');
+                        redirect($return_url);
                     }
                     $uniq_set[] = $uniq;
                 }
@@ -173,16 +177,27 @@ class Bom extends Admin_Controller
 
         if (empty($details)) {
             $this->session->set_flashdata('error', 'At least one material variant must be added');
-            redirect('bom/add');
+            redirect($return_url);
+            return;
         }
 
-        // Ambil data lama jika ada untuk audit trail
-        $existing   = $this->Bom_model->get_bom_by_produk($id_produk);
-        $oldDetails = $existing ? $this->Bom_model->get_bom_details($existing->id) : [];
-
-        $result = $this->Bom_model->save_bom($header, $details);
+        $audit = [];
+        try {
+            $result = $this->Bom_model->save_bom($header, $details, $audit);
+        } catch (DomainException $e) {
+            write_log('BOM', 'Save', 'BOM validation failed for product ' . $id_produk,
+                ['id_bom' => $id_bom, 'id_produk' => $id_produk, 'error' => $e->getMessage()], null, 0);
+            $this->session->set_flashdata('error', $e->getMessage());
+            redirect($return_url);
+            return;
+        }
 
         if ($result) {
+            $existing = $audit['old'];
+            $oldDetails = $audit['old_details'];
+            $newDetails = $audit['new_details'];
+            $id_produk = $audit['new']->id_produk;
+            $nm_produk = $audit['new']->nm_produk;
             $action_label = $existing ? 'Edit' : 'Add';
             // Bandingkan Berat/Meter lama vs yang tersimpan, per material (mencatat perubahan manual)
             $oldBpm = [];
@@ -191,7 +206,7 @@ class Bom extends Admin_Controller
             }
             $detailChanges = [];
             $newBpm = [];
-            foreach ($this->Bom_model->get_bom_details($result) as $nd) {
+            foreach ($newDetails as $nd) {
                 $newBpm[$nd->id_material] = (float) $nd->berat_per_meter;
                 $label = 'Varian [' . $nd->no_uniq_id . ' ' . $nd->id_material . '] - Berat/Meter';
                 if (!array_key_exists($nd->id_material, $oldBpm ?? [])) {
@@ -203,6 +218,18 @@ class Bom extends Admin_Controller
             foreach ($oldBpm as $mat => $val) {
                 if (!array_key_exists($mat, $newBpm ?? [])) {
                     $detailChanges['Varian [' . $mat . '] - Berat/Meter'] = ['old' => $val, 'new' => null];
+                }
+            }
+            $oldByMaterial = array_column(array_map(static function ($row) { return (array) $row; }, $oldDetails), null, 'id_material');
+            foreach ($newDetails as $nd) {
+                $old = $oldByMaterial[$nd->id_material] ?? null;
+                if (!$old) continue;
+                foreach (['no_uniq_id', 'nm_material', 'trade_name', 'qty', 'id_unit', 'nm_unit'] as $field) {
+                    if (($old[$field] ?? null) != ($nd->$field ?? null)) {
+                        $detailChanges['Varian [' . $nd->id_material . '] - ' . $field] = [
+                            'old' => $old[$field] ?? null, 'new' => $nd->$field ?? null,
+                        ];
+                    }
                 }
             }
             $logPayload = [
@@ -239,7 +266,7 @@ class Bom extends Admin_Controller
         } else {
             write_log('BOM', 'Save', 'Gagal simpan BOM ' . $id_produk, ['header' => $header], null, 0);
             $this->session->set_flashdata('error', 'Failed to save BOM');
-            redirect('bom/add');
+            redirect($return_url);
         }
     }
 

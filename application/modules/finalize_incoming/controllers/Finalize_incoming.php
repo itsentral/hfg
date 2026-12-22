@@ -33,7 +33,7 @@ class Finalize_incoming extends Admin_Controller
         $order_col   = $requestData['order'][0]['column'] ?? 1;
         $order_dir   = $requestData['order'][0]['dir']    ?? 'desc';
 
-        $col_map = [1 => 'r.id', 2 => 'r.no_po', 3 => 's.nama', 4 => 'r.submitted_date'];
+        $col_map = [1 => 'r.id', 2 => 'r.no_po', 3 => 's.nama', 4 => 'net_weight_packing_list', 5 => 'r.submitted_date'];
         $order_by = $col_map[$order_col] ?? 'r.submitted_date';
 
         $where_search = '';
@@ -57,6 +57,12 @@ class Finalize_incoming extends Admin_Controller
 
         $sql = "
         SELECT r.*, s.nama AS nm_supplier,
+               COALESCE((
+                   SELECT SUM(CASE WHEN c.is_baby_coil = 0 AND c.qty_roll > 1 THEN 0 ELSE c.berat_bersih END)
+                   FROM tr_ros_material m
+                   JOIN tr_ros_material_coil c ON c.id_ros_material = m.id
+                   WHERE m.id_ros = r.id
+               ), 0) AS net_weight_packing_list,
                GROUP_CONCAT(DISTINCT p.no_surat ORDER BY p.no_surat SEPARATOR ', ') AS no_surat_list,
                u.nm_lengkap AS submitted_by_name
         FROM tr_ros_header r
@@ -125,6 +131,7 @@ class Finalize_incoming extends Admin_Controller
                 $row['id'],
                 $no_po_display,
                 $row['nm_supplier'],
+                "<div class='text-end'>" . number_format((float) $row['net_weight_packing_list'], 4) . "</div>",
                 "<div class='text-center'>" . ($row['submitted_date'] ? date('d/m/Y H:i', strtotime((string) $row['submitted_date'])) : '-') . "</div>",
                 "<div class='text-center'>" . htmlspecialchars($row['submitted_by_name'] ?? '-') . "</div>",
                 "<div class='text-center'><span class='badge rounded-pill bg-info text-dark'>Submitted</span></div>",
@@ -148,7 +155,7 @@ class Finalize_incoming extends Admin_Controller
         $search      = $requestData['search']['value'] ?? '';
         $start       = (int) ($requestData['start'] ?? 0);
         $length      = (int) ($requestData['length'] ?? 10);
-        $order_col   = $requestData['order'][0]['column'] ?? 5;
+        $order_col   = $requestData['order'][0]['column'] ?? 6;
         $order_dir   = $requestData['order'][0]['dir']    ?? 'desc';
 
         $col_map = [
@@ -156,8 +163,9 @@ class Finalize_incoming extends Admin_Controller
             2 => 'inc.no_ros',
             3 => 'inc.no_po',
             4 => 'inc.id_supplier',
-            5 => 'inc.created_at',
-            6 => 'inc.kode_trans',
+            5 => 'net_weight_packing_list',
+            6 => 'inc.created_at',
+            7 => 'inc.kode_trans',
         ];
         $order_by = $col_map[$order_col] ?? 'inc.created_at';
 
@@ -182,6 +190,12 @@ class Finalize_incoming extends Admin_Controller
             inc.no_ros        AS id_ros,
             inc.no_surat         AS no_po_display, 
             inc.nm_supplier,
+            COALESCE((
+                SELECT SUM(CASE WHEN c.is_baby_coil = 0 AND c.qty_roll > 1 THEN 0 ELSE c.berat_bersih END)
+                FROM tr_ros_material m
+                JOIN tr_ros_material_coil c ON c.id_ros_material = m.id
+                WHERE m.id_ros = inc.no_ros
+            ), 0) AS net_weight_packing_list,
             inc.created_at    AS tgl_finalize
         FROM tr_incoming_header inc
         {$where_search}
@@ -237,6 +251,7 @@ class Finalize_incoming extends Admin_Controller
                 $row['id_ros'],
                 $row['no_po_display'],
                 $row['nm_supplier'] ?? '-',
+                "<div class='text-end'>" . number_format((float) $row['net_weight_packing_list'], 4) . "</div>",
                 "<div class='text-center'>" . ($row['tgl_finalize'] ? date('d/m/Y', strtotime((string) $row['tgl_finalize'])) : '-') . "</div>",
                 $row['kode_incoming'],
                 "<div class='text-center'>{$sts_badge}</div>",

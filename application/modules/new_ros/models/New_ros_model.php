@@ -344,6 +344,7 @@ class New_ros_model extends BF_Model
             'status' => $record_count === 0 ? 'not_uploaded' : ($errors ? 'incomplete' : 'complete'),
             'errors' => $errors,
             'record_count' => $record_count,
+            'net_weight' => $total_net,
         ];
     }
 

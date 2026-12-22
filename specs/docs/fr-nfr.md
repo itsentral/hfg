@@ -446,12 +446,18 @@ Aktor setiap master ditetapkan user 2026-10-07 (open question 10) dan tercatat d
   **Direvisi 2026-10-26 (definisi varian, jawaban user):** "Satu varian itu adalah jika satu produk hanya memiliki 1 jenis material
   saja di dalam BOM-nya. Apabila produk memiliki berbagai macam jenis material dengan ketebalan berbeda, maka produk tersebut memiliki
   beberapa varian." Jadi **satu varian = satu baris material pada BOM produk** (tingkat detail `ms_bom_detail`); satu produk punya **satu
-  header `ms_bom_header`** (UNIQUE `id_produk` tetap) dan banyak varian. Kunci varian = **pasangan `id_produk` + `no_uniq_id`** (jawaban user:
+  header aktif `ms_bom_header`** dan banyak varian. Kunci varian = **pasangan `id_produk` + `no_uniq_id`** (jawaban user:
   "kuncinya pasangan produk dan no_uniq_id jadi aman"). `ms_bom_header.varian_type` dan `is_default` hanya kolom kompatibilitas (diisi
   `no_uniq_id` baris pertama oleh kode) dan **tidak dipakai SPK maupun laporan**. _Keputusan sementara 2026-10-26 yang memakai
   `varian_type` sebagai identitas varian digantikan oleh ketentuan ini._
   Penyesuaian 2026-12-21: tombol Sync Product Names menyesuaikan `ms_bom_header.nm_produk`
   dengan `product_lvl_4.nama` berdasarkan `id_produk = code_lv4` untuk BOM aktif.
+  **Penyesuaian 2026-12-22:** Pada Add maupun Edit, produk yang sudah mempunyai header BOM aktif
+  (`is_delete = 0`) tidak boleh dipakai oleh header lain. Edit boleh mengganti produk; header
+  yang sedang diedit dikecualikan dari validasi. BOM soft-deleted (`is_delete = 1`) tidak
+  menghalangi penggunaan ulang produk. Identitas header dan penomoran varian mengikuti ID
+  BOM yang diedit. Unique index `uk_produk_aktif` hanya mengindeks `id_produk` untuk
+  `is_delete = 0`, sehingga riwayat header yang dihapus tetap dapat disimpan.
 - **FR-42** — Flow Process & Cycletime: per proses menyimpan Costcentre/Area, Process Name,
   Machine, **Cycletime (menit per meter)**, Man Power (jumlah orang), dan **Man Hour = Cycletime
   × Man Power ÷ 60** (jam per meter). **Total Man Hour** = jumlah Man Hour seluruh proses pada
