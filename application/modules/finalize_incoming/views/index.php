@@ -36,6 +36,7 @@ $ENABLE_DELETE  = has_permission('Finalize_Incoming.Delete');
                                     <th>ROS No.</th>
                                     <th>PO / Letter No.</th>
                                     <th>Supplier</th>
+                                    <th>Net Weight PL (Kg)</th>
                                     <th>Submitted Date</th>
                                     <th>Submitted By</th>
                                     <th>Status</th>
@@ -59,6 +60,7 @@ $ENABLE_DELETE  = has_permission('Finalize_Incoming.Delete');
                                     <th>ROS No.</th>
                                     <th>PO / Letter No.</th>
                                     <th>Supplier</th>
+                                    <th>Net Weight Packing List (Kg)</th>
                                     <th>Finalize Date</th>
                                     <th>Incoming Code</th>
                                     <th>Status</th>
@@ -202,18 +204,21 @@ $ENABLE_DELETE  = has_permission('Finalize_Incoming.Delete');
                     data: 3
                 },
                 {
-                    data: 4
+                    data: 4,
+                    className: 'text-end'
                 }, {
                     data: 5
                 }, {
                     data: 6
                 }, {
-                    data: 7,
+                    data: 7
+                }, {
+                    data: 8,
                     orderable: false
                 }
             ],
             order: [
-                [4, 'desc']
+                [5, 'desc']
             ]
         });
 
@@ -241,21 +246,25 @@ $ENABLE_DELETE  = has_permission('Finalize_Incoming.Delete');
                     data: 4
                 }, // Supplier
                 {
-                    data: 5
-                }, // Tgl Finalize
+                    data: 5,
+                    className: 'text-end'
+                }, // Net Weight Packing List
                 {
                     data: 6
-                }, // Kode Incoming
+                }, // Tgl Finalize
                 {
                     data: 7
+                }, // Kode Incoming
+                {
+                    data: 8
                 }, // Status
                 {
-                    data: 8,
+                    data: 9,
                     orderable: false
                 } // Aksi
             ],
             order: [
-                [5, 'desc']
+                [6, 'desc']
             ]
         });
 

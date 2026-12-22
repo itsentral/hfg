@@ -91,13 +91,13 @@ class Bom_model extends CI_Model
     }
 
     /** Ambil BOM by produk (hanya yang belum dihapus) */
-    public function get_bom_by_produk($id_produk)
+    public function get_bom_by_produk($id_produk, $exclude_id = null)
     {
-        return $this->db
-            ->where('id_produk', $id_produk)
-            ->where('is_delete', 0)
-            ->order_by('id', 'DESC')
-            ->get('ms_bom_header')->row();
+        $this->db->where('id_produk', $id_produk)->where('is_delete', 0);
+        if ($exclude_id !== null) {
+            $this->db->where('id !=', $exclude_id);
+        }
+        return $this->db->order_by('id', 'DESC')->get('ms_bom_header')->row();
     }
 
     /** Sinkronkan nama BOM aktif berdasarkan kode Level 4 master produk. */
@@ -142,36 +142,51 @@ class Bom_model extends CI_Model
     /**
      * Simpan atau update BOM (header + daftar varian detail) dalam satu transaksi
      */
-    public function save_bom($header, $details)
+    public function save_bom($header, $details, &$audit = [])
     {
-        $this->db->trans_start();
-        $now = date('Y-m-d H:i:s');
+        $debug = $this->db->db_debug;
+        $this->db->db_debug = false;
+        try {
+            if (!$this->db->trans_begin()) return false;
+            $now = date('Y-m-d H:i:s');
+            $id_bom = !empty($header['id']) ? (int) $header['id'] : null;
 
-        $id_bom = !empty($header['id']) ? (int) $header['id'] : null;
+            // Serialize changes targeting the same product, including concurrent Add/Edit.
+            $product_query = $this->db->query("SELECT code_lv4, nama FROM product_lvl_4
+                WHERE code_lv4 = ? AND category = 'product' AND deleted_date IS NULL AND status = 1
+                FOR UPDATE", [$header['id_produk']]);
+            if (!$product_query) throw new RuntimeException('Could not lock product.');
+            $product = $product_query->row();
+            if (!$product) throw new DomainException('Select a valid active product.');
 
-        if ($id_bom) {
-            $first_uniq = 'Type ' . str_pad((string) $id_bom, 3, '0', STR_PAD_LEFT) . '.1';
-            $this->db->update('ms_bom_header', [
-                'nm_produk'   => $header['nm_produk'],
-                'varian_type' => $first_uniq,
-                'is_default'  => 1,
-                'updated_at'  => $now,
-            ], ['id' => $id_bom]);
-        } else {
-            $existing = $this->get_bom_by_produk($header['id_produk']);
+            $existing = null;
+            if ($id_bom !== null) {
+                $query = $this->db->query("SELECT * FROM ms_bom_header WHERE id = ? AND is_delete = 0 FOR UPDATE", [$id_bom]);
+                if (!$query) throw new RuntimeException('Could not lock BOM.');
+                $existing = $query->row();
+                if (!$existing) throw new DomainException('BOM not found or has been deleted.');
+            }
+
+            if ($this->get_bom_by_produk($product->code_lv4, $id_bom)) {
+                throw new DomainException('This product already has an active BOM. Select another product.');
+            }
+
+            $audit['old'] = $existing;
+            $audit['old_details'] = $existing ? $this->get_bom_details($id_bom) : [];
+
             if ($existing) {
-                $id_bom = $existing->id;
                 $first_uniq = 'Type ' . str_pad((string) $id_bom, 3, '0', STR_PAD_LEFT) . '.1';
-                $this->db->update('ms_bom_header', [
-                    'nm_produk'   => $header['nm_produk'],
+                $saved = $this->db->update('ms_bom_header', [
+                    'id_produk'   => $product->code_lv4,
+                    'nm_produk'   => $product->nama,
                     'varian_type' => $first_uniq,
                     'is_default'  => 1,
                     'updated_at'  => $now,
-                ], ['id' => $id_bom]);
+                ], ['id' => $id_bom, 'is_delete' => 0]);
             } else {
-                $this->db->insert('ms_bom_header', [
-                    'id_produk'   => $header['id_produk'],
-                    'nm_produk'   => $header['nm_produk'],
+                $saved = $this->db->insert('ms_bom_header', [
+                    'id_produk'   => $product->code_lv4,
+                    'nm_produk'   => $product->nama,
                     'varian_type' => 'Type 001.1',
                     'is_default'  => 1,
                     'status'      => 1,
@@ -179,52 +194,75 @@ class Bom_model extends CI_Model
                     'created_by'  => $header['created_by'],
                     'created_at'  => $now,
                 ]);
-                $id_bom = $this->db->insert_id();
-                $first_uniq = 'Type ' . str_pad((string) $id_bom, 3, '0', STR_PAD_LEFT) . '.1';
-                $this->db->update('ms_bom_header', ['varian_type' => $first_uniq], ['id' => $id_bom]);
-            }
-        }
-
-        // Soft delete detail lama
-        $this->db->update('ms_bom_detail', ['is_delete' => 1], ['id_bom' => $id_bom]);
-
-        $std = $this->get_standard_material();
-
-        // Insert setiap baris varian baru dengan penomoran unik kanonikal otomatis: Type {id_bom_3_digit}.{urut}
-        foreach ($details as $urut => $d) {
-            if (empty($d['id_material'])) continue;
-
-            $bpm = isset($d['berat_per_meter']) && (float) $d['berat_per_meter'] > 0
-                ? (float) $d['berat_per_meter']
-                : 0.0;
-
-            if ($bpm <= 0) {
-                $mat = $this->get_material_by_code($d['id_material']);
-                if ($mat && (float)$mat->thickness > 0 && (float)$mat->width > 0) {
-                    $bpm = round((((float)$mat->thickness - (float)$std->standar_toleransi) * (float)$mat->width * (float)$std->standar_berat_jenis / 1000) + (float)$std->coating, 6);
+                if ($saved) {
+                    $id_bom = $this->db->insert_id();
+                    $first_uniq = 'Type ' . str_pad((string) $id_bom, 3, '0', STR_PAD_LEFT) . '.1';
+                    $saved = $this->db->update('ms_bom_header', ['varian_type' => $first_uniq], ['id' => $id_bom]);
                 }
             }
+            if (!$saved) {
+                $error = $this->db->error();
+                if ((int) ($error['code'] ?? 0) === 1062) {
+                    throw new DomainException('The selected product already has a BOM. Check active BOMs and the BOM unique index migration.');
+                }
+                throw new RuntimeException('Could not save BOM header.');
+            }
 
-            // Opsi A: Unik Global kanonikal dari sistem
-            $no_uniq = 'Type ' . str_pad((string) $id_bom, 3, '0', STR_PAD_LEFT) . '.' . ($urut + 1);
+            // Soft delete only active old details; retain history.
+            $this->db->update('ms_bom_detail', ['is_delete' => 1], ['id_bom' => $id_bom, 'is_delete' => 0]);
 
-            $this->db->insert('ms_bom_detail', [
-                'id_bom'          => $id_bom,
-                'no_uniq_id'      => $no_uniq,
-                'id_material'     => $d['id_material'],
-                'nm_material'     => isset($d['nm_material']) ? $d['nm_material'] : null,
-                'trade_name'      => isset($d['trade_name']) ? $d['trade_name'] : null,
-                'qty'             => isset($d['qty']) ? (float) $d['qty'] : 1,
-                'berat_per_meter' => $bpm,
-                'id_unit'         => isset($d['id_unit']) ? $d['id_unit'] : null,
-                'nm_unit'         => isset($d['nm_unit']) ? $d['nm_unit'] : null,
-                'urut'            => $urut + 1,
-                'is_delete'       => 0,
-            ]);
+            $std = $this->get_standard_material();
+
+            // Insert setiap baris varian baru dengan penomoran unik kanonikal otomatis: Type {id_bom_3_digit}.{urut}
+            foreach ($details as $urut => $d) {
+                if (empty($d['id_material'])) continue;
+
+                $bpm = isset($d['berat_per_meter']) && (float) $d['berat_per_meter'] > 0
+                    ? (float) $d['berat_per_meter']
+                    : 0.0;
+
+                if ($bpm <= 0) {
+                    $mat = $this->get_material_by_code($d['id_material']);
+                    if ($mat && (float)$mat->thickness > 0 && (float)$mat->width > 0) {
+                        $bpm = round((((float)$mat->thickness - (float)$std->standar_toleransi) * (float)$mat->width * (float)$std->standar_berat_jenis / 1000) + (float)$std->coating, 6);
+                    }
+                }
+
+                // Opsi A: Unik Global kanonikal dari sistem
+                $no_uniq = 'Type ' . str_pad((string) $id_bom, 3, '0', STR_PAD_LEFT) . '.' . ($urut + 1);
+
+                $this->db->insert('ms_bom_detail', [
+                    'id_bom'          => $id_bom,
+                    'no_uniq_id'      => $no_uniq,
+                    'id_material'     => $d['id_material'],
+                    'nm_material'     => isset($d['nm_material']) ? $d['nm_material'] : null,
+                    'trade_name'      => isset($d['trade_name']) ? $d['trade_name'] : null,
+                    'qty'             => isset($d['qty']) ? (float) $d['qty'] : 1,
+                    'berat_per_meter' => $bpm,
+                    'id_unit'         => isset($d['id_unit']) ? $d['id_unit'] : null,
+                    'nm_unit'         => isset($d['nm_unit']) ? $d['nm_unit'] : null,
+                    'urut'            => $urut + 1,
+                    'is_delete'       => 0,
+                ]);
+            }
+
+            if (!$this->db->trans_status()) throw new RuntimeException('Could not save BOM details.');
+            $audit['new'] = $this->get_bom($id_bom);
+            $audit['new_details'] = $this->get_bom_details($id_bom);
+            if (!$this->db->trans_status() || !$this->db->trans_commit()) {
+                throw new RuntimeException('Could not commit BOM.');
+            }
+            return $id_bom;
+        } catch (DomainException $e) {
+            $this->db->trans_rollback();
+            throw $e;
+        } catch (Throwable $e) {
+            $this->db->trans_rollback();
+            log_message('error', 'BOM save: ' . $e->getMessage());
+            return false;
+        } finally {
+            $this->db->db_debug = $debug;
         }
-
-        $this->db->trans_complete();
-        return $this->db->trans_status() ? $id_bom : false;
     }
 
     /**

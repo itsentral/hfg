@@ -91,7 +91,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             <th class="text-center">Supplier</th>
                             <th class="text-center">PIB Value (Rp)</th>
                             <th class="text-center">Packing List Status</th>
-                            <th class="text-center" width="8%">Status</th>
+                            <th class="text-center" title="Packing list net weight">Net Weight (Kg)</th>
                             <th class="text-center" width="18%">Action</th>
                         </tr>
                     </thead>
@@ -118,6 +118,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             <th class="text-center">PO Number</th>
                             <th class="text-center">Supplier</th>
                             <th class="text-center">Packing List Status</th>
+                            <th class="text-center" title="Packing list net weight">Net Weight (Kg)</th>
                             <th class="text-center">Payment Type</th>
                             <th class="text-center">Description</th>
                             <th class="text-center">Nominal (Rp)</th>
@@ -127,7 +128,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                     </thead>
                     <tbody id="payment_process_body">
                         <tr>
-                            <td colspan="10" class="text-center text-muted py-3">Loading...</td>
+                            <td colspan="11" class="text-center text-muted py-3">Loading...</td>
                         </tr>
                     </tbody>
                 </table>
@@ -144,8 +145,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             <th class="text-center">Supplier</th>
                             <th class="text-center">PIB Value (Rp)</th>
                             <th class="text-center">Packing List Status</th>
-                            <th class="text-center" width="12%">Status</th>
-                            <th class="text-center" width="12%">Action</th>
+                            <th class="text-center" title="Packing list net weight">Net Weight (Kg)</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
@@ -246,7 +246,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                     tab: 'payment_completed'
                 }
             },
-            columns: dtColumns,
+            columns: dtColumns.slice(0, 7),
             order: [
                 [1, 'desc']
             ],
@@ -287,7 +287,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
 
         function loadPaymentProcess() {
             var search = $('#search_payment').val() || '';
-            $('#payment_process_body').html('<tr><td colspan="10" class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary"></div> Loading...</td></tr>');
+            $('#payment_process_body').html('<tr><td colspan="11" class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm text-primary"></div> Loading...</td></tr>');
 
             $.ajax({
                 url: siteurl + 'new_ros/get_payment_process_list',
@@ -305,6 +305,10 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             var rowspan = payments.length > 0 ? payments.length : 1;
                             var rosLink = '<a href="' + siteurl + 'new_ros/view/' + ros.id + '" title="View ROS"><b>' + ros.id + '</b></a>';
                             var poDisplay = ros.no_surat ? ros.no_surat : ros.no_po;
+                            var netWeight = Number(ros.net_weight || 0).toLocaleString('en-US', {
+                                minimumFractionDigits: 4,
+                                maximumFractionDigits: 4
+                            });
 
                             if (payments.length === 0) {
                                 html += '<tr>';
@@ -313,6 +317,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                                 html += '<td>' + poDisplay + '</td>';
                                 html += '<td>' + (ros.nm_supplier || '') + '</td>';
                                 html += '<td class="text-center">' + ros.packing_list_badge + '</td>';
+                                html += '<td class="text-end">' + netWeight + '</td>';
                                 html += '<td colspan="5" class="text-center text-muted">No payment items.</td>';
                                 html += '</tr>';
                             } else {
@@ -324,6 +329,7 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                                         html += '<td class="align-middle" rowspan="' + rowspan + '">' + poDisplay + '</td>';
                                         html += '<td class="align-middle" rowspan="' + rowspan + '">' + (ros.nm_supplier || '') + '</td>';
                                         html += '<td class="text-center align-middle" rowspan="' + rowspan + '">' + ros.packing_list_badge + '</td>';
+                                        html += '<td class="text-end align-middle" rowspan="' + rowspan + '">' + netWeight + '</td>';
                                     }
                                     html += '<td>' + (paymentTypeLabel[p.payment_type] || p.payment_type) + '</td>';
                                     html += '<td>' + (p.keterangan || '-') + '</td>';
@@ -364,12 +370,12 @@ $ENABLE_DELETE = has_permission('ROS_(Packing_List).Delete');
                             no++;
                         });
                     } else {
-                        html = '<tr><td colspan="10" class="text-center text-muted py-3">No data in payment process.</td></tr>';
+                        html = '<tr><td colspan="11" class="text-center text-muted py-3">No data in payment process.</td></tr>';
                     }
                     $('#payment_process_body').html(html);
                 },
                 error: function() {
-                    $('#payment_process_body').html('<tr><td colspan="10" class="text-center text-danger py-3">Failed to load data.</td></tr>');
+                    $('#payment_process_body').html('<tr><td colspan="11" class="text-center text-danger py-3">Failed to load data.</td></tr>');
                 }
             });
         }

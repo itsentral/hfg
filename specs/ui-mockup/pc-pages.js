@@ -620,9 +620,8 @@
     const d = U().bomDraft;
     if (!d) return bomList();
     const p = PC.productById(d.productId);
-    const free = S().products.filter((x) => !bomOf(x.id).length || x.id === d.productId);
-    const prodOpts = d.isNew ? [{ v: "", l: "-- Pilih Produk --" }].concat(free.map((x) => ({ v: x.id, l: prodLabel(x) })))
-      : [{ v: d.productId, l: p ? prodLabel(p) : d.productId }];
+    const free = S().products.filter((x) => !bomOf(x.id).length || x.id === d.originalProductId);
+    const prodOpts = [{ v: "", l: "-- Pilih Produk --" }].concat(free.map((x) => ({ v: x.id, l: prodLabel(x) })));
     const used = (i) => d.rows.filter((_, j) => j !== i).map((r) => r.materialId);
     const rows = d.rows.map((r, i) => {
       const mat = PC.materialById(r.materialId);
@@ -691,7 +690,7 @@
     onChange(path) {
       const d = U().bomDraft;
       if (!d) return;
-      if (path === "ui.bomDraft.productId") d.rows.forEach((r, i) => { r.uniq = `Type ${prodNo(d.productId)}.${i + 1}`; });
+      if (path === "ui.bomDraft.productId" && d.isNew) d.rows.forEach((r, i) => { r.uniq = `Type ${prodNo(d.productId)}.${i + 1}`; });
     },
     act: Object.assign({
       bomsync() {
@@ -700,12 +699,12 @@
         });
       },
       bomadd() {
-        U().bomDraft = { productId: "", isNew: true, rows: [{ id: PC.uid("B"), uniq: "—", materialId: "" }] };
+        U().bomDraft = { productId: "", originalProductId: null, isNew: true, rows: [{ id: PC.uid("B"), uniq: "—", materialId: "" }] };
         BV().mode = "form";
       },
       bomedit(d) {
         const pid = d.p || BV().productId;
-        U().bomDraft = { productId: pid, isNew: false, rows: bomOf(pid).map((b) => ({ id: b.id, uniq: b.uniq, materialId: b.materialId })) };
+        U().bomDraft = { productId: pid, originalProductId: pid, isNew: false, rows: bomOf(pid).map((b) => ({ id: b.id, uniq: b.uniq, materialId: b.materialId })) };
         BV().mode = "form";
       },
       bomview(d) { BV().mode = "view"; BV().productId = d.p; },
@@ -713,22 +712,23 @@
       bomflash() { U().flash = null; },
       bomrowadd() {
         const d = U().bomDraft;
-        d.rows.push({ id: PC.uid("B"), uniq: d.productId ? nextUniq(d.productId, d.rows) : "—", materialId: "" });
+        d.rows.push({ id: PC.uid("B"), uniq: d.productId ? nextUniq(d.originalProductId || d.productId, d.rows) : "—", materialId: "" });
       },
       bomrowdel(d) { U().bomDraft.rows.splice(Number(d.i), 1); },
       bomsave() {
         const d = U().bomDraft;
         if (!PC.productById(d.productId)) { bomErr("Produk FG belum dipilih..."); return; }
+        if (d.productId !== d.originalProductId && bomOf(d.productId).length) { bomErr("Produk sudah memiliki BOM aktif."); return; }
         if (!d.rows.length) { bomErr("Tambahkan minimal satu varian material..."); return; }
         if (d.rows.some((r) => !r.materialId)) { bomErr("Ada varian yang materialnya belum dipilih..."); return; }
         if (new Set(d.rows.map((r) => r.materialId)).size !== d.rows.length) { bomErr("Material yang sama tidak boleh dipakai dua kali pada produk ini..."); return; }
-        const old = bomOf(d.productId);
+        const old = d.originalProductId ? bomOf(d.originalProductId) : [];
         const saved = d.rows.map((r, i) => {
           const o = old.find((x) => x.id === r.id);
           const uniq = r.uniq && r.uniq !== "—" ? r.uniq : `Type ${prodNo(d.productId)}.${i + 1}`;
-          return { id: r.id, uniq, productId: d.productId, materialId: r.materialId, qty: 1, updated: o && o.materialId === r.materialId ? o.updated : PC.today(), by: "Engineering" };
+          return { id: r.id, uniq, productId: d.productId, materialId: r.materialId, qty: 1, updated: o && o.productId === d.productId && o.materialId === r.materialId ? o.updated : PC.today(), by: "Engineering" };
         });
-        S().boms = S().boms.filter((b) => b.productId !== d.productId).concat(saved);
+        S().boms = S().boms.filter((b) => b.productId !== d.originalProductId).concat(saved);
         U().flash = "BOM berhasil disimpan.";
         U().bomDraft = null; BV().mode = "list";
       },
