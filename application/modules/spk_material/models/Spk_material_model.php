@@ -105,6 +105,103 @@ class Spk_material_model extends BF_Model
     }
 
     /**
+     * Rename an unreleased SPK inside the caller's transaction.
+     * The original number remains reserved as a soft-deleted header.
+     */
+    public function rename_spk_number(array $old_header, $new_number, array $header_update, array &$reference_changes)
+    {
+        $old_number = $old_header['spk_no'];
+        $new_header = array_merge($old_header, $header_update, ['spk_no' => $new_number, 'is_delete' => 0]);
+        if (!$this->insert_spk_header($new_header)) return false;
+
+        $references = [
+            'tr_spk_material_detail' => 'spk_no',
+            'tr_warehouse_request_header' => 'spk_no',
+            'tr_spk_scan_log' => 'spk_no',
+        ];
+        foreach ($references as $table => $field) {
+            if (!$this->db->table_exists($table)) continue;
+            if (!$this->db->where($field, $old_number)->update($table, [$field => $new_number])) return false;
+            $count = $this->db->affected_rows();
+            if ($count > 0) {
+                $reference_changes[$table . ' - ' . $count . ' reference(s)'] = ['old' => $old_number, 'new' => $new_number];
+            }
+        }
+
+        // The material usage card is read by Request List using the parent SPK number.
+        if ($this->db->table_exists('warehouse_coil_kartu_stok')) {
+            $this->db->group_start()->where('no_trs', $old_number);
+            // Older scan code truncated manually typed SPK numbers at the first slash.
+            $legacy_parent = explode('/', $old_number, 2)[0];
+            if ($legacy_parent !== $old_number) {
+                $this->db->or_group_start()->where('no_trs', $legacy_parent)
+                    ->group_start()->where('keterangan', 'Scan Pack PRO -> PRT (' . $old_number . ')')
+                    ->or_like('keterangan', 'Scan Pack PRO -> PRT (' . $old_number . '/TRS-', 'after')
+                    ->group_end()->group_end();
+            }
+            $this->db->group_end()->where('status', 'in')->where('ke', 'prod. 2');
+            if (!$this->db->update('warehouse_coil_kartu_stok', ['no_trs' => $new_number])) return false;
+            $count = $this->db->affected_rows();
+            if ($count > 0) {
+                $reference_changes['Material Usage Card - ' . $count . ' reference(s)'] = ['old' => $old_number, 'new' => $new_number];
+            }
+        }
+
+        // Draft production reports, if any, retain their detail ID and follow the new number.
+        if ($this->db->table_exists('production_reports')) {
+            if (!$this->db->query("UPDATE production_reports pr
+                JOIN tr_spk_material_detail d ON d.id = pr.id_tr_spk_detail
+                SET pr.no_spk = ?
+                WHERE d.spk_no = ? AND pr.status_draft <> 0", [$new_number, $new_number])) return false;
+            $count = $this->db->affected_rows();
+            if ($count > 0) {
+                $reference_changes['Production Report - ' . $count . ' reference(s)'] = ['old' => $old_number, 'new' => $new_number];
+            }
+        }
+
+        return $this->update_spk_header($old_number, [
+            'is_delete' => 1,
+            'updated_by' => $header_update['updated_by'],
+            'updated_at' => $header_update['updated_at'],
+        ]);
+    }
+
+    /**
+     * Update existing products by detail ID, insert new products, and delete removed rows.
+     * This retains references to detail IDs during an SPK number correction.
+     */
+    public function sync_spk_details($spk_no, array $old_details, array $details)
+    {
+        $old_by_product = array_column($old_details, null, 'id_produk_fg');
+        $retained_ids = [];
+        foreach ($details as $detail) {
+            $old = $old_by_product[$detail['id_produk_fg']] ?? null;
+            if ($old) {
+                $retained_ids[] = $old['id'];
+                if (!$this->db->where('id', $old['id'])->where('spk_no', $spk_no)
+                    ->update('tr_spk_material_detail', $detail)) return false;
+            } elseif (!$this->db->insert('tr_spk_material_detail', $detail)) {
+                return false;
+            }
+        }
+        $removed_ids = array_values(array_diff(array_column($old_details, 'id'), $retained_ids));
+        if ($removed_ids) {
+            if (!$this->db->where('spk_no', $spk_no)->where_in('id', $removed_ids)
+                ->delete('tr_spk_material_detail')) return false;
+        }
+        return true;
+    }
+
+    /** Production report references must survive SPK edits. */
+    public function has_production_report_references(array $detail_ids, $final_only = false)
+    {
+        if (!$detail_ids || !$this->db->table_exists('production_reports')) return false;
+        $this->db->where_in('id_tr_spk_detail', $detail_ids);
+        if ($final_only) $this->db->where('status_draft', 0);
+        return $this->db->count_all_results('production_reports') > 0;
+    }
+
+    /**
      * Delete semua detail baris produk untuk SPK tertentu
      * Digunakan saat update SPK (delete lama, insert baru)
      *

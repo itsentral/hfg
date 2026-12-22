@@ -3,6 +3,7 @@ $is_edit     = isset($bom) && $bom;
 $page_title  = $is_edit ? 'Edit BOM: ' . $bom->nm_produk : 'Create New BOM';
 $bom_num     = !empty($bom->id) ? (int)$bom->id : (isset($next_bom_id) ? (int)$next_bom_id : 1);
 $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
+$form_error  = $this->session->flashdata('error');
 ?>
 
 <!-- Select2 -->
@@ -17,6 +18,9 @@ $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
         </a>
     </div>
     <div class="card-body">
+        <?php if ($form_error): ?>
+            <div class="alert alert-danger" role="alert"><?= html_escape($form_error) ?></div>
+        <?php endif; ?>
         <form id="form-bom" action="<?= base_url('bom/save_bom') ?>" method="POST">
             <?php if ($is_edit): ?>
                 <input type="hidden" name="id_bom" id="id_bom" value="<?= $bom->id ?>">
@@ -34,7 +38,6 @@ $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
                             $used_by_other_bom = !empty($p->existing_bom_id) && !$own_bom;
                             ?>
                             <option value="<?= htmlspecialchars((string) $p->code_lv4) ?>"
-                                <?= $used_by_other_bom ? 'disabled' : '' ?>"
                                 data-nama="<?= htmlspecialchars((string) $p->nama) ?>"
                                 data-trade="<?= htmlspecialchars(!empty($p->trade_name) ? $p->trade_name : $p->nama) ?>"
                                 <?= ($is_edit && $bom->id_produk == $p->code_lv4) ? 'selected' : '' ?>>
@@ -46,6 +49,7 @@ $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
                             </option>
                         <?php endforeach; ?>
                     </select>
+                    <div id="bom-product-warning" class="alert alert-warning py-2 mt-2 mb-0 d-none" role="alert"></div>
                     <input type="hidden" name="nm_produk" id="nm_produk" value="<?= $is_edit ? htmlspecialchars((string) $bom->nm_produk) : '' ?>">
                 </div>
                 <div class="col-md-6">
@@ -147,7 +151,7 @@ $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
 
             <!-- Tombol Action Simpan & Batal -->
             <div class="d-flex align-items-center gap-2">
-                <button type="submit" class="btn btn-primary px-4">
+                <button type="submit" id="btn-save-bom" class="btn btn-primary px-4">
                     <i class="fa fa-save me-1"></i> Simpan BOM
                 </button>
                 <a href="<?= base_url('bom') ?>" class="btn btn-secondary px-4">Cancel</a>
@@ -158,6 +162,8 @@ $bom_num_str = str_pad((string) $bom_num, 3, '0', STR_PAD_LEFT);
 
 <!-- Select2 JS -->
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
 
 <script>
 $(document).ready(function() {
@@ -199,6 +205,51 @@ $(document).ready(function() {
         initSelect2Material($(this));
     });
 
+    var productCheckSequence = 0;
+    var $saveButton = $('#btn-save-bom');
+
+    function showBomWarning(message, title) {
+        $('#bom-product-warning').removeClass('d-none').text(message);
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'warning', title: title, text: message });
+        } else {
+            alert(message);
+        }
+    }
+
+    // Recheck against the current database on selection and immediately before Save.
+    function checkSelectedProduct(onAvailable) {
+        var selected = $('#select-produk').val();
+        var sequence = ++productCheckSequence;
+        $('#bom-product-warning').addClass('d-none').text('');
+        if (!selected) {
+            $saveButton.prop('disabled', false);
+            return;
+        }
+
+        $saveButton.prop('disabled', true);
+        $.ajax({
+            url: <?= json_encode(base_url('bom/check_product_bom')) ?>,
+            type: 'POST',
+            dataType: 'json',
+            data: { id_produk: selected, id_bom: $('#id_bom').val() || '' },
+            success: function(res) {
+                if (sequence !== productCheckSequence || selected !== $('#select-produk').val()) return;
+                $saveButton.prop('disabled', false);
+                if (!res.success || !res.available) {
+                    showBomWarning(res.message || 'Could not verify the selected product.', 'Product unavailable');
+                    return;
+                }
+                if (onAvailable) onAvailable(selected);
+            },
+            error: function() {
+                if (sequence !== productCheckSequence) return;
+                $saveButton.prop('disabled', false);
+                showBomWarning('Could not verify the selected product. Please try again.', 'Verification failed');
+            }
+        });
+    }
+
     // Event saat Produk FG dipilih
     $('#select-produk').on('change', function() {
         var opt = $(this).find(':selected');
@@ -206,6 +257,7 @@ $(document).ready(function() {
         var trade = opt.data('trade') || nama;
         $('#nm_produk').val(nama);
         $('#trade-name-produk').val(trade);
+        checkSelectedProduct();
     });
 
     // Fungsi hitung Berat/Meter
@@ -407,14 +459,11 @@ $(document).ready(function() {
 
     // Validasi form submit
     $('#form-bom').on('submit', function(e) {
-        var product = $('#select-produk').find(':selected');
-        if (!product.val() || product.prop('disabled')) {
-            e.preventDefault();
-            if (typeof Swal !== 'undefined') {
-                Swal.fire('Failed', 'Select a product that does not have another active BOM.', 'error');
-            } else {
-                alert('Select a product that does not have another active BOM.');
-            }
+        e.preventDefault();
+        var form = this;
+        if ($saveButton.prop('disabled')) return false;
+        if (!$('#select-produk').val()) {
+            showBomWarning('A product is required.', 'Attention');
             return false;
         }
         if ($('#tbody-variant tr').length === 0) {
@@ -460,6 +509,38 @@ $(document).ready(function() {
             alert('Unique ID No. (BOM Variant) cannot be duplicated on the same product.');
             return false;
         }
+
+        checkSelectedProduct(function(selected) {
+            var submitConfirmed = function() {
+                if (selected !== $('#select-produk').val()) return;
+                $saveButton.prop('disabled', true);
+                form.submit();
+            };
+            $saveButton.prop('disabled', true);
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Save BOM?',
+                    text: 'Save the BOM for the selected product?',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, Save',
+                    cancelButtonText: 'Cancel'
+                }).then(function(result) {
+                    $saveButton.prop('disabled', false);
+                    if (result.isConfirmed) submitConfirmed();
+                });
+            } else {
+                $saveButton.prop('disabled', false);
+                if (confirm('Save the BOM for the selected product?')) submitConfirmed();
+            }
+        });
+        return false;
     });
+
+    <?php if ($form_error): ?>
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'warning', title: 'Save failed', text: <?= json_encode((string) $form_error, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?> });
+        }
+    <?php endif; ?>
 });
 </script>

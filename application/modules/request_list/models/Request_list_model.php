@@ -400,7 +400,7 @@ class Request_list_model extends BF_Model
         $total_weight      = 0.0;
 
         foreach ($coils as $c) {
-            $res = $this->_move_coil_to_prt((int) $c['id'], $spk_no, (int) $created_by);
+            $res = $this->_move_coil_to_prt((int) $c['id'], $spk_no, (int) $created_by, $spk_no);
             if ($res === false) {
                 $this->db->trans_rollback();
                 return ['status' => false, 'message' => $this->stock_move_error ?: 'Coil ' . $c['no_coil'] . ' failed to be moved to PRT.'];
@@ -910,19 +910,16 @@ class Request_list_model extends BF_Model
 
         // #3: FOR UPDATE lock untuk prevent race condition nomor urut
         $sql = "SELECT spk_coil_no FROM tr_warehouse_request_header
-                WHERE spk_no = ? AND spk_coil_no LIKE ?
-                ORDER BY spk_coil_no DESC
+                WHERE spk_no = ? AND spk_coil_no REGEXP '/TRS-[0-9]+$'
+                ORDER BY CAST(SUBSTRING_INDEX(spk_coil_no, '/TRS-', -1) AS UNSIGNED) DESC
                 LIMIT 1
                 FOR UPDATE";
 
-        $last = $this->db->query($sql, array($spk_no, $prefix . '%'))->row();
+        $last = $this->db->query($sql, [$spk_no])->row();
 
         $next = 1;
-        if ($last) {
-            $parts = explode('/TRS-', (string) $last->spk_coil_no);
-            if (isset($parts[1])) {
-                $next = (int) $parts[1] + 1;
-            }
+        if ($last && preg_match('~/TRS-([0-9]+)$~', (string) $last->spk_coil_no, $matches)) {
+            $next = (int) $matches[1] + 1;
         }
 
         return $prefix . str_pad((string) $next, 3, '0', STR_PAD_LEFT);
@@ -1174,12 +1171,12 @@ class Request_list_model extends BF_Model
      * WIP/Hold tetap dipakai langsung dari gudang asal. Caller wajib rollback jika ada error.
      * @return array Ringkasan coil yang ditransfer; kosong jika sudah diproses atau sumber WIP/Hold.
      */
-    public function reduce_coil_stock($id_coil, $kode_trans, $created_by)
+    public function reduce_coil_stock($id_coil, $kode_trans, $created_by, $parent_spk_no = null)
     {
         $results = [];
 
         // Proses coil utama
-        $main = $this->_move_coil_to_prt((int) $id_coil, $kode_trans, $created_by);
+        $main = $this->_move_coil_to_prt((int) $id_coil, $kode_trans, $created_by, $parent_spk_no);
         if ($main === false) {
             return $results; // coil tidak valid / sudah diproses
         }
@@ -1195,7 +1192,7 @@ class Request_list_model extends BF_Model
             )->result_array();
 
             foreach ($companions as $c) {
-                $res = $this->_move_coil_to_prt((int) $c['id'], $kode_trans, $created_by);
+                $res = $this->_move_coil_to_prt((int) $c['id'], $kode_trans, $created_by, $parent_spk_no);
                 if ($res !== false) {
                     $results[] = $res;
                 }
@@ -1211,7 +1208,7 @@ class Request_list_model extends BF_Model
      *
      * @return array|false Ringkasan per coil, atau false jika di-skip/invalid.
      */
-    private function _move_coil_to_prt($id_coil, $kode_trans, $created_by)
+    private function _move_coil_to_prt($id_coil, $kode_trans, $created_by, $parent_spk_no = null)
     {
         $this->load->helper(['material_stock', 'coil_kartu_stok']);
         try {
@@ -1271,7 +1268,7 @@ class Request_list_model extends BF_Model
                 throw new RuntimeException('The Material Usage Card table is not available yet.');
             }
             material_stock_write(kartu_stok_record_entry([
-                'id_coil' => (int)$id_coil, 'no_trs' => kartu_stok_extract_parent_spk($kode_trans),
+                'id_coil' => (int)$id_coil, 'no_trs' => $parent_spk_no ?? kartu_stok_extract_parent_spk($kode_trans),
                 'id_material' => $coil['id_material'], 'nm_material' => $coil['nm_material'],
                 'no_coil' => $coil['no_coil'], 'kode_internal' => $coil['kode_internal'],
                 'status' => 'in', 'dari' => 'Produksi 1', 'ke' => 'prod. 2', 'qty_trans' => $qty,

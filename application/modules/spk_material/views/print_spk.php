@@ -190,6 +190,12 @@
             width: 35%;
         }
 
+        .product-notes {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            vertical-align: top;
+        }
+
         /* Tabel Material */
         .material-table {
             width: 100%;
@@ -518,6 +524,7 @@
 
     <?php if (!empty($details)): ?>
         <?php foreach ($details as $idx => $detail): ?>
+            <?php $product_notes = trim((string) ($detail['notes'] ?? '')); ?>
             <div class="product-group">
 
                 <div class="section-header">
@@ -531,6 +538,12 @@
                         <td class="product-info-label" width="18%">Total Weight</td>
                         <td class="product-info-value" width="32%"><strong><?php echo number_format((float) $detail['total_weight'], 2); ?> Kg</strong></td>
                     </tr>
+                    <?php if ($product_notes !== ''): ?>
+                        <tr>
+                            <td class="product-info-label">Notes</td>
+                            <td class="product-notes" colspan="3"><?= htmlspecialchars($product_notes, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                        </tr>
+                    <?php endif; ?>
                 </table>
             </div>
 
