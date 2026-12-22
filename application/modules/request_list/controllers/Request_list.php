@@ -512,8 +512,15 @@ class Request_list extends Admin_Controller
             ));
         }
 
-        // Start transaction
-        $this->db->trans_start();
+        // Lock the current SPK so an old form cannot create a request after a number change.
+        $this->db->trans_begin();
+        $locked_spk = $this->db->query(
+            'SELECT status FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 FOR UPDATE', [$spk_no]
+        )->row_array();
+        if (!$locked_spk || !in_array($locked_spk['status'], $valid_statuses, true)) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'SPK has changed or its status no longer allows a coil request. Reopen the form.']);
+        }
 
         // Generate SPK Coil number
         $spk_coil_no = $this->Request_list_model->generate_spk_coil_no($spk_no);
@@ -954,8 +961,9 @@ class Request_list extends Admin_Controller
             // Transfer fisik dan saldo PRO -> PRT berada dalam transaksi yang sama.
             $this->Request_list_model->reduce_coil_stock(
                 $coil['id_coil'],
-                $request['spk_coil_no'],
-                $this->id_user
+                $locked_request['spk_coil_no'],
+                $this->id_user,
+                $locked_request['spk_no']
             );
         }
 

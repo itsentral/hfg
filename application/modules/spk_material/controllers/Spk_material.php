@@ -135,10 +135,15 @@ class Spk_material extends Admin_Controller
         $products   = $this->input->post('products');
         $postedSpkNo = $this->input->post('spk_no');
         $spk_no     = is_string($postedSpkNo) ? trim($postedSpkNo) : '';
+        $postedOriginal = $this->input->post('original_spk_no');
+        $original_spk_no = $mode === 'edit' && is_string($postedOriginal) ? trim($postedOriginal) : $spk_no;
 
         // ===== VALIDASI (dilakukan SEBELUM transaction) =====
         if ($spk_no === '' || mb_strlen($spk_no, 'UTF-8') > 30 || preg_match('/[\x00-\x1F\x7F]/', $spk_no)) {
             return $this->_json(['status' => 0, 'message' => 'SPK No. is required and must be at most 30 characters.']);
+        }
+        if ($mode === 'edit' && ($original_spk_no === '' || mb_strlen($original_spk_no, 'UTF-8') > 30)) {
+            return $this->_json(['status' => 0, 'message' => 'Original SPK No. is invalid.']);
         }
         if ($mode !== 'edit' && $this->Spk_material_model->spk_number_exists($spk_no)) {
             return $this->_json(['status' => 0, 'message' => 'SPK No. is already in use.']);
@@ -221,14 +226,40 @@ class Spk_material extends Admin_Controller
         if ($mode === 'edit') {
             $spk = $this->db->query(
                 'SELECT * FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 FOR UPDATE',
-                [$spk_no]
+                [$original_spk_no]
             )->row_array();
             if (!$spk || !in_array($spk['status'], self::UNRELEASED_STATUSES, true)) {
                 $this->db->trans_rollback();
                 return $this->_json(['status' => 0, 'message' => 'SPK cannot be edited.']);
             }
 
-            $oldDetails = $this->db->get_where('tr_spk_material_detail', ['spk_no' => $spk_no])->result_array();
+            $original_spk_no = $spk['spk_no'];
+            // The stored PK uses a case-insensitive collation; exclude this exact existing header.
+            $target = $this->db->query('SELECT spk_no FROM tr_spk_material_header WHERE spk_no = ? FOR UPDATE', [$spk_no])->row_array();
+            if ($target && $target['spk_no'] !== $original_spk_no) {
+                $this->db->trans_rollback();
+                return $this->_json(['status' => 0, 'message' => 'SPK No. is already in use.']);
+            }
+            if ($target) $spk_no = $original_spk_no;
+            $renaming = $spk_no !== $original_spk_no;
+            if ($renaming && ($this->db->where('spk_no', $spk_no)->count_all_results('tr_spk_material_detail') > 0
+                || $this->db->where('spk_no', $spk_no)->count_all_results('tr_warehouse_request_header') > 0)) {
+                $this->db->trans_rollback();
+                return $this->_json(['status' => 0, 'message' => 'SPK No. already has related transactions.']);
+            }
+
+            $oldDetails = $this->db->get_where('tr_spk_material_detail', ['spk_no' => $original_spk_no])->result_array();
+            if ($renaming && $this->Spk_material_model->has_production_report_references(array_column($oldDetails, 'id'), true)) {
+                $this->db->trans_rollback();
+                return $this->_json(['status' => 0, 'message' => 'SPK No. cannot be changed because production has already been finalized.']);
+            }
+            $removedDetails = array_filter($oldDetails, static function ($row) use ($product_ids) {
+                return !in_array($row['id_produk_fg'], $product_ids, true);
+            });
+            if ($this->Spk_material_model->has_production_report_references(array_column($removedDetails, 'id'))) {
+                $this->db->trans_rollback();
+                return $this->_json(['status' => 0, 'message' => 'A product cannot be removed because it is referenced by a production report.']);
+            }
             $oldByProduct = array_column($oldDetails, null, 'id_produk_fg');
             $submittedNotes = array_column($products, 'notes', 'id_produk_fg');
 
@@ -239,14 +270,13 @@ class Spk_material extends Admin_Controller
                 if (!array_key_exists($d['id_produk_fg'], $submittedNotes)) {
                     $d['notes'] = $oldByProduct[$d['id_produk_fg']]['notes'] ?? null;
                 }
+                if ($d['no_uniq_id'] === null && isset($oldByProduct[$d['id_produk_fg']])) {
+                    $d['no_uniq_id'] = $oldByProduct[$d['id_produk_fg']]['no_uniq_id'] ?? null;
+                }
             }
             unset($d);
 
-            // Delete old details and insert new ones
-            $this->Spk_material_model->delete_spk_details($spk_no);
-            $this->Spk_material_model->insert_spk_details($details);
-
-            // Update header
+            // Update header first; preserve detail identities when synchronizing products.
             $headerUpdate = [
                 'tgl_spk'      => $tgl_spk,
                 'due_date'     => !empty($due_date) ? $due_date : null,
@@ -254,16 +284,34 @@ class Spk_material extends Admin_Controller
                 'shift_names'  => $shift_names,
                 'target_qty'   => $total_target_qty,
                 'total_weight' => $total_weight_header,
-                'catatan'      => $catatan,
                 'updated_by'   => $this->id_user,
                 'updated_at'   => $this->datetime,
             ];
-            $this->Spk_material_model->update_spk_header($spk_no, $headerUpdate);
+            // Forms no longer send header notes. Retain legacy notes on an omitted field.
+            if ($catatan !== null) {
+                $headerUpdate['catatan'] = $catatan;
+            }
+            $referenceChanges = [];
+            $dbDebug = $this->db->db_debug;
+            $this->db->db_debug = false;
+            if ($renaming) {
+                $saved = $this->Spk_material_model->rename_spk_number($spk, $spk_no, $headerUpdate, $referenceChanges);
+            } else {
+                $saved = $this->Spk_material_model->update_spk_header($original_spk_no, $headerUpdate);
+            }
+            if ($saved) $saved = $this->Spk_material_model->sync_spk_details($spk_no, $oldDetails, $details);
+            $dbError = $this->db->error();
+            $this->db->db_debug = $dbDebug;
+            if (!$saved) {
+                $this->db->trans_rollback();
+                write_log('SPK Material', 'Edit', 'Gagal menyimpan SPK Material: ' . $original_spk_no, $this->input->post(), null, 0);
+                return $this->_json(['status' => 0, 'message' => (int) $dbError['code'] === 1062 ? 'SPK No. is already in use.' : 'Failed to update SPK. Please try again.']);
+            }
 
             $logPayload = [
                 'old' => $spk,
-                'new' => array_merge($spk, $headerUpdate),
-                'detail_changes' => $this->build_detail_changes($oldDetails, $details),
+                'new' => array_merge($spk, $headerUpdate, ['spk_no' => $spk_no]),
+                'detail_changes' => array_merge($this->build_detail_changes($oldDetails, $details), $referenceChanges),
             ];
 
         } else {

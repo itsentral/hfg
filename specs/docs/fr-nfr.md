@@ -98,10 +98,16 @@ mock-up sheet with explicit input/database/formula concepts per column.
     FR-25 (baru) untuk fakta field-level ini.
   - **Penyesuaian 2026-12-21 (permintaan user).** Form Add dan Edit SPK Material menyediakan
     field Notes opsional per produk, disimpan pada `tr_spk_material_detail.notes` (`TEXT NULL`).
+    Penyesuaian 2026-12-22: Print PDF menampilkan Notes yang terisi pada blok produk masing-masing.
+    Form Add dan Edit memakai Notes per produk; input Notes header tidak lagi tersedia.
+    Catatan header historis yang sudah tersimpan dipertahankan saat Edit.
     Tombol Edit di index SPK Material tersedia bagi pengguna dengan izin `Spk_Material.Manage`
     selama status SPK termasuk Material Requested, Material On Load, atau Material Confirmed.
-    No. SPK (`spk_no`) diisi manual saat Add, wajib unik termasuk nomor SPK Cancelled dan
-    soft-deleted (keputusan akhir user 2026-12-21). `tr_spk_material_header.is_delete`
+    No. SPK (`spk_no`) diisi manual saat Add dan dapat diubah pada Edit selama SPK belum Released
+    (penyesuaian user 2026-12-22). Nomor wajib unik termasuk SPK Cancelled dan soft-deleted.
+    Perubahan nomor mengarsipkan header nomor lama dengan `is_delete = 1` agar nomor tersebut
+    tetap tidak dapat dipakai ulang, serta memindahkan referensi aktif dengan mempertahankan ID detail.
+    Layout View mengikuti header dan kartu produk form Add/Edit. `tr_spk_material_header.is_delete`
     (`TINYINT(1) NOT NULL DEFAULT 0`) menandai soft delete. Daftar dan transaksi aktif hanya
     memakai `is_delete = 0`, tanpa tombol Delete.
     Pada Request List, scan No. Pack atau Kode Internal mencari pack aktif dari PRO;
@@ -458,6 +464,9 @@ Aktor setiap master ditetapkan user 2026-10-07 (open question 10) dan tercatat d
   menghalangi penggunaan ulang produk. Identitas header dan penomoran varian mengikuti ID
   BOM yang diedit. Unique index `uk_produk_aktif` hanya mengindeks `id_produk` untuk
   `is_delete = 0`, sehingga riwayat header yang dihapus tetap dapat disimpan.
+  Saat produk dipilih dan sebelum Save, aplikasi memeriksa ulang ketersediaan produk; produk
+  dengan BOM aktif lain menghasilkan peringatan dan Save diblokir. Save yang lolos validasi
+  memerlukan konfirmasi pengguna.
 - **FR-42** — Flow Process & Cycletime: per proses menyimpan Costcentre/Area, Process Name,
   Machine, **Cycletime (menit per meter)**, Man Power (jumlah orang), dan **Man Hour = Cycletime
   × Man Power ÷ 60** (jam per meter). **Total Man Hour** = jumlah Man Hour seluruh proses pada

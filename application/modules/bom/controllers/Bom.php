@@ -120,6 +120,35 @@ class Bom extends Admin_Controller
         }
     }
 
+    /** AJAX: cek apakah produk tersedia untuk Add/Edit BOM. */
+    public function check_product_bom()
+    {
+        $id_produk = $this->input->post('id_produk');
+        $id_bom = $this->input->post('id_bom');
+        if (!is_string($id_produk) || trim($id_produk) === '') {
+            return $this->output->set_content_type('application/json')
+                ->set_output(json_encode(['success' => false, 'available' => false, 'message' => 'A product is required.']));
+        }
+
+        $exclude_id = null;
+        if ($id_bom !== null && $id_bom !== '') {
+            if (!is_scalar($id_bom) || !ctype_digit((string) $id_bom) || (int) $id_bom < 1
+                || !$this->Bom_model->get_bom((int) $id_bom)) {
+                return $this->output->set_content_type('application/json')
+                    ->set_output(json_encode(['success' => false, 'available' => false, 'message' => 'BOM not found or has been deleted.']));
+            }
+            $exclude_id = (int) $id_bom;
+        }
+
+        $existing = $this->Bom_model->get_bom_by_produk($id_produk, $exclude_id);
+        return $this->output->set_content_type('application/json')->set_output(json_encode([
+            'success' => true,
+            'available' => !$existing,
+            'message' => $existing ? 'This product already has an active BOM. Select another product.' : '',
+            'existing_bom_id' => $existing ? $existing->id : null,
+        ]));
+    }
+
     /** POST: simpan BOM dengan seluruh varian material */
     public function save_bom()
     {
