@@ -37,7 +37,8 @@ class Incoming extends Admin_Controller
             2 => 'r.no_po',
             3 => 's.nama',
             4 => 'r.kurs_pib',
-            5 => 'r.status_incoming',
+            5 => 'net_weight_packing_list',
+            6 => 'r.status_incoming',
         ];
         $order_by = $col_map[$order_col] ?? 'r.id';
 
@@ -63,6 +64,12 @@ class Incoming extends Admin_Controller
 
         $sql = "
         SELECT r.*, s.nama AS nm_supplier,
+               COALESCE((
+                   SELECT SUM(CASE WHEN c.is_baby_coil = 0 AND c.qty_roll > 1 THEN 0 ELSE c.berat_bersih END)
+                   FROM tr_ros_material m
+                   JOIN tr_ros_material_coil c ON c.id_ros_material = m.id
+                   WHERE m.id_ros = r.id
+               ), 0) AS net_weight_packing_list,
                u.nm_lengkap AS draft_by_name,
                GROUP_CONCAT(DISTINCT p.no_surat ORDER BY p.no_surat SEPARATOR ', ') AS no_surat_list
         FROM tr_ros_header r
@@ -155,6 +162,7 @@ class Incoming extends Admin_Controller
                 $no_po_display,
                 $row['nm_supplier'],
                 "<div class='text-right'>" . number_format((float) $row['kurs_pib'], 0, ',', '.') . "</div>",
+                "<div class='text-end'>" . number_format((float) $row['net_weight_packing_list'], 4) . "</div>",
                 "<div class='text-center'>{$sts_badge}</div>",
                 "<div class='text-center'>{$aksi}</div>",
             ];

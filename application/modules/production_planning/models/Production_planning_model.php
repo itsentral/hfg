@@ -158,6 +158,8 @@ class Production_planning_model extends CI_Model
             ->from('ms_bom_header h')
             ->join('ms_bom_detail b', 'b.id_bom = h.id')
             ->where('h.id_produk', $id_produk_fg)
+            ->where('h.is_delete', 0)
+            ->where('b.is_delete', 0)
             ->get()->result();
 
         $material_ids = array_map(function($r) { return $r->id_material; }, $bom ?? []);

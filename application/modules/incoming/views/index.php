@@ -8,6 +8,7 @@
                     <th>PO / Letter No.</th>
                     <th>Supplier</th>
                     <th>PIB Rate</th>
+                    <th>Net Weight PL (Kg)</th>
                     <th>Status</th>
                     <th>Action</th>
                 </tr>
@@ -47,10 +48,14 @@
                 },
                 {
                     data: 5,
-                    className: 'text-center'
+                    className: 'text-end'
                 },
                 {
                     data: 6,
+                    className: 'text-center'
+                },
+                {
+                    data: 7,
                     orderable: false,
                     className: 'text-center'
                 }

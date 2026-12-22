@@ -30,6 +30,8 @@ class New_ros extends Admin_Controller
         $ENABLE_CLOSE  = has_permission('ROS_(Packing_List).Manage');
 
         $tab   = $this->input->post('tab') ?: 'open';
+        $is_open = in_array($tab, ['open', 'draft'], true);
+        $is_completed = $tab === 'payment_completed';
         $fetch = $this->New_ros_model->get_datatables($tab);
         $totalData     = $fetch['totalData'];
         $totalFiltered = $fetch['totalFiltered'];
@@ -98,8 +100,14 @@ class New_ros extends Admin_Controller
             $nestedData[] = "<div class='text-left'>{$row['nm_supplier']}</div>";
             $nestedData[] = "<div class='text-end'>" . number_format((float) $row['nilai_po_pib_rp'], 2) . "</div>";
             $nestedData[] = "<div class='text-center'>{$packing_badge}</div>";
-            $nestedData[] = "<div class='text-center'>{$sts}</div>";
-            $nestedData[] = "<div class='text-center'>{$action_buttons}</div>";
+            if ($is_open || $is_completed) {
+                $nestedData[] = "<div class='text-end'>" . number_format($packing['net_weight'], 4) . "</div>";
+            } else {
+                $nestedData[] = "<div class='text-center'>{$sts}</div>";
+            }
+            if (!$is_completed) {
+                $nestedData[] = "<div class='text-center'>{$action_buttons}</div>";
+            }
 
             $data[] = $nestedData;
             $urut1++;
@@ -163,7 +171,9 @@ class New_ros extends Admin_Controller
         $packing_statuses = $this->New_ros_model->get_packing_list_statuses(array_column($ros_list, 'id'));
         $result = [];
         foreach ($ros_list as $ros) {
-            $ros['packing_list_badge'] = $this->packing_list_badge($packing_statuses[$ros['id']]);
+            $packing = $packing_statuses[$ros['id']];
+            $ros['packing_list_badge'] = $this->packing_list_badge($packing);
+            $ros['net_weight'] = $packing['net_weight'];
             $ros['payments'] = $paymentsByRos[$ros['id']] ?? [];
             foreach ($ros['payments'] as &$payment) {
                 $payment['bm_components'] = array_values($bmComponents[$payment['id']] ?? []);
