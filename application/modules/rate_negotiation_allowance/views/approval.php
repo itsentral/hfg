@@ -2,6 +2,60 @@
 $ENABLE_MANAGE = has_permission('Approval_Extra_Margin.Manage');
 ?>
 
+<style>
+    .extra-margin-summary {
+        background-color: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: .75rem;
+    }
+
+    .extra-margin-summary .summary-label {
+        display: block;
+        font-size: .8125rem;
+        color: #64748b;
+        margin-bottom: .35rem;
+    }
+
+    .extra-margin-summary .summary-value {
+        font-weight: 600;
+        color: #1e293b;
+        overflow-wrap: anywhere;
+    }
+
+    .extra-margin-impact {
+        position: relative;
+        max-height: min(55vh, 420px);
+        overflow: auto;
+    }
+
+    /* Keep the wrapper as the scroll container, instead of the theme's clipped table. */
+    .extra-margin-impact > .table {
+        overflow: visible !important;
+        border-radius: 0 !important;
+    }
+
+    .extra-margin-impact > .table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: #f8f9fa !important;
+        box-shadow: inset 0 -1px 0 #cbd5e1;
+        vertical-align: middle;
+    }
+
+    .extra-margin-impact > .table thead th.impact-price-header {
+        background: #fff3cd !important;
+        color: #856404;
+    }
+
+    #modal-decide #form-decide {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-height: 0;
+    }
+</style>
+
 <div class="card shadow-sm border-0 mb-4">
     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
         <div>
@@ -180,29 +234,28 @@ $ENABLE_MANAGE = has_permission('Approval_Extra_Margin.Manage');
                 </div>
                 <div class="modal-body p-4">
                     <!-- Ringkasan Pengajuan -->
-                    <div class="card bg-light border-0 mb-4">
-                        <div class="card-body">
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="text-muted small mb-1">Product Category</label>
-                                    <div class="fw-bold fs-6 text-dark" id="dec_cat"></div>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="text-muted small mb-1">Requested By / Time</label>
-                                    <div class="fw-bold text-dark" id="dec_by_at"></div>
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="text-muted small mb-1">Active Extra Margin Rate</label>
-                                    <div class="fw-bold text-dark fs-6" id="dec_active"></div>
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="text-muted small mb-1">Requested Rate</label>
-                                    <div class="fw-bold text-primary fs-5" id="dec_req"></div>
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="text-muted small mb-1">Change Difference</label>
-                                    <div class="fw-bold text-success fs-6" id="dec_diff"></div>
-                                </div>
+                    <div class="extra-margin-summary p-3 mb-3">
+                        <div class="row g-3">
+                            <div class="col-12 col-lg-3">
+                                <label class="summary-label">Product Category</label>
+                                <div class="summary-value" id="dec_cat"></div>
+                            </div>
+                            <div class="col-6 col-md-4 col-lg-2">
+                                <label class="summary-label">Active Extra Margin Rate</label>
+                                <div class="summary-value" id="dec_active"></div>
+                            </div>
+                            <div class="col-6 col-md-4 col-lg-2">
+                                <label class="summary-label">Requested Rate</label>
+                                <div class="summary-value text-primary" id="dec_req"></div>
+                            </div>
+                            <div class="col-6 col-md-4 col-lg-2">
+                                <label class="summary-label">Change Difference</label>
+                                <div class="summary-value text-success" id="dec_diff"></div>
+                            </div>
+                            <div class="col-12 col-lg-3">
+                                <label class="summary-label">Requested By / Time</label>
+                                <div class="summary-value" id="dec_by_at"></div>
+                                <div class="small text-muted" id="dec_request_time"></div>
                             </div>
                         </div>
                     </div>
@@ -220,9 +273,9 @@ $ENABLE_MANAGE = has_permission('Approval_Extra_Margin.Manage');
                                 <i class="fa fa-spinner fa-spin fa-2x mb-2 text-primary"></i>
                                 <div>Loading product impact simulation...</div>
                             </div>
-                            <div class="table-responsive" id="dec_impact_wrapper" style="max-height: 280px; overflow-y: auto;">
-                                <table class="table table-sm table-bordered table-hover align-middle mb-0" id="dec_tbl_impact">
-                                    <thead class="table-light sticky-top">
+                            <div class="table-responsive extra-margin-impact" id="dec_impact_wrapper">
+                                <table class="table table-lg table-bordered table-hover align-middle mb-0" id="dec_tbl_impact">
+                                    <thead class="table-light">
                                         <tr class="text-center text-nowrap">
                                             <th width="40">No</th>
                                             <th>Category Produk</th>
@@ -230,7 +283,7 @@ $ENABLE_MANAGE = has_permission('Approval_Extra_Margin.Manage');
                                             <th class="text-end">Bottom Price</th>
                                             <th class="text-end">Current Pricelist</th>
                                             <th class="text-center">Ext. Margin Request</th>
-                                            <th class="text-end" style="background-color: #fff3cd; color: #856404;">Pricelist/Meter</th>
+                                            <th class="text-end impact-price-header">Pricelist/Meter</th>
                                             <th class="text-end">Selisih</th>
                                         </tr>
                                     </thead>
@@ -288,36 +341,41 @@ $ENABLE_MANAGE = has_permission('Approval_Extra_Margin.Manage');
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4">
-                <div class="mb-3">
-                    <label class="text-muted small mb-1">Product Category</label>
-                    <div class="fw-bold fs-6" id="v_cat"></div>
-                </div>
-                <div class="row g-2 mb-3">
-                    <div class="col-6">
-                        <label class="text-muted small mb-1">Previous Active Rate</label>
-                        <div class="fw-bold text-dark" id="v_active"></div>
+                <div class="extra-margin-summary p-3 mb-3">
+                    <div class="row g-3">
+                        <div class="col-12 col-lg-4">
+                            <label class="summary-label">Product Category</label>
+                            <div class="summary-value" id="v_cat"></div>
+                        </div>
+                        <div class="col-6 col-lg-2">
+                            <label class="summary-label">Previous Active Rate</label>
+                            <div class="summary-value" id="v_active"></div>
+                        </div>
+                        <div class="col-6 col-lg-2">
+                            <label class="summary-label">Requested Rate</label>
+                            <div class="summary-value text-primary" id="v_req"></div>
+                        </div>
+                        <div class="col-12 col-lg-4">
+                            <label class="summary-label">Requested By / Time</label>
+                            <div class="summary-value" id="v_by_at"></div>
+                            <div class="small text-muted" id="v_request_time"></div>
+                        </div>
                     </div>
-                    <div class="col-6">
-                        <label class="text-muted small mb-1">Requested Rate</label>
-                        <div class="fw-bold text-primary" id="v_req"></div>
+                    <div class="row g-3 border-top pt-3 mt-3">
+                        <div class="col-6 col-lg-4">
+                            <label class="summary-label">Status Keputusan</label>
+                            <div id="v_status"></div>
+                        </div>
+                        <div class="col-6 col-lg-4">
+                            <label class="summary-label">Decided By / Time</label>
+                            <div class="summary-value" id="v_dec_by_at"></div>
+                            <div class="small text-muted" id="v_decision_time"></div>
+                        </div>
+                        <div class="col-12" id="v_group_reason">
+                            <label class="summary-label">Alasan Penolakan</label>
+                            <div class="alert alert-danger mb-0" id="v_reason"></div>
+                        </div>
                     </div>
-                </div>
-                <div class="mb-3">
-                    <label class="text-muted small mb-1">Requested By / Time</label>
-                    <div class="fw-bold" id="v_by_at"></div>
-                </div>
-                <hr>
-                <div class="mb-3">
-                    <label class="text-muted small mb-1">Status Keputusan</label>
-                    <div id="v_status"></div>
-                </div>
-                <div class="mb-3">
-                    <label class="text-muted small mb-1">Decided By / Time</label>
-                    <div class="fw-bold" id="v_dec_by_at"></div>
-                </div>
-                <div class="mb-3" id="v_group_reason">
-                    <label class="text-muted small mb-1">Alasan Penolakan</label>
-                    <div class="alert alert-danger mb-0" id="v_reason"></div>
                 </div>
 
                 <!-- Detail Impact Section -->
@@ -333,9 +391,9 @@ $ENABLE_MANAGE = has_permission('Approval_Extra_Margin.Manage');
                             <i class="fa fa-spinner fa-spin fa-2x mb-2 text-primary"></i>
                             <div>Loading impact data...</div>
                         </div>
-                        <div class="table-responsive" id="v_impact_wrapper" style="max-height: 280px; overflow-y: auto;">
+                        <div class="table-responsive extra-margin-impact" id="v_impact_wrapper">
                             <table class="table table-sm table-bordered table-hover align-middle mb-0" id="v_tbl_impact">
-                                <thead class="table-light sticky-top">
+                                <thead class="table-light">
                                     <tr class="text-center text-nowrap">
                                         <th width="40">No</th>
                                         <th>Category Produk</th>
@@ -343,7 +401,7 @@ $ENABLE_MANAGE = has_permission('Approval_Extra_Margin.Manage');
                                         <th class="text-end">Bottom Price</th>
                                         <th class="text-end">Current Pricelist</th>
                                         <th class="text-center">Ext. Margin Request</th>
-                                        <th class="text-end" style="background-color: #fff3cd; color: #856404;">Pricelist/Meter</th>
+                                        <th class="text-end impact-price-header">Pricelist/Meter</th>
                                         <th class="text-end">Selisih</th>
                                     </tr>
                                 </thead>
@@ -455,7 +513,8 @@ $(document).ready(function() {
 
         $('#decide_id').val(id);
         $('#dec_cat').text(cat);
-        $('#dec_by_at').text(by + ' · ' + at);
+        $('#dec_by_at').text(by);
+        $('#dec_request_time').text(at);
         $('#dec_active').text(act);
         $('#dec_req').text(req);
         $('#dec_diff').text(diff);
@@ -477,7 +536,7 @@ $(document).ready(function() {
             data: { request_id: id },
             success: function(resp) {
                 $('#dec_impact_loading').hide();
-                $('#dec_impact_wrapper').show();
+                $('#dec_impact_wrapper').show().scrollTop(0).scrollLeft(0);
                 if (resp.status == 1) {
                     renderImpactTable(resp.items, 'dec_impact_tbody', 'dec_impact_count');
                 } else {
@@ -487,7 +546,7 @@ $(document).ready(function() {
             },
             error: function() {
                 $('#dec_impact_loading').hide();
-                $('#dec_impact_wrapper').show();
+                $('#dec_impact_wrapper').show().scrollTop(0).scrollLeft(0);
                 $('#dec_impact_tbody').html('<tr><td colspan="8" class="text-center text-danger py-3">A network error occurred while loading the impact.</td></tr>');
                 $('#dec_impact_count').text('0 Produk');
             }
@@ -566,8 +625,10 @@ $(document).ready(function() {
         $('#v_cat').text(cat);
         $('#v_active').text(act);
         $('#v_req').text(req);
-        $('#v_by_at').text(by + ' · ' + at);
-        $('#v_dec_by_at').text(decBy + ' · ' + decAt);
+        $('#v_by_at').text(by);
+        $('#v_request_time').text(at);
+        $('#v_dec_by_at').text(decBy);
+        $('#v_decision_time').text(decAt);
 
         if (st === 'Approved') {
             $('#v_status').html('<span class="badge bg-success"><i class="fa fa-check-circle me-1"></i> Approved</span>');
@@ -592,7 +653,7 @@ $(document).ready(function() {
                 data: { request_id: id },
                 success: function(resp) {
                     $('#v_impact_loading').hide();
-                    $('#v_impact_wrapper').show();
+                    $('#v_impact_wrapper').show().scrollTop(0).scrollLeft(0);
                     if (resp.status == 1) {
                         renderImpactTable(resp.items, 'v_impact_tbody', 'v_impact_count');
                     } else {
@@ -602,14 +663,14 @@ $(document).ready(function() {
                 },
                 error: function() {
                     $('#v_impact_loading').hide();
-                    $('#v_impact_wrapper').show();
+                    $('#v_impact_wrapper').show().scrollTop(0).scrollLeft(0);
                     $('#v_impact_tbody').html('<tr><td colspan="8" class="text-center text-danger py-3">A network error occurred while loading the impact.</td></tr>');
                     $('#v_impact_count').text('0 Produk');
                 }
             });
         } else {
             $('#v_impact_loading').hide();
-            $('#v_impact_wrapper').show();
+            $('#v_impact_wrapper').show().scrollTop(0).scrollLeft(0);
             $('#v_impact_tbody').html('<tr><td colspan="8" class="text-center text-muted py-3">Request ID not found.</td></tr>');
             $('#v_impact_count').text('0 Produk');
         }

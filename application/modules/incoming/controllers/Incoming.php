@@ -869,7 +869,7 @@ class Incoming extends Admin_Controller
         return $this->finalize();
     }
 
-    // PRINT QR — per pack (barcode = pack_code)
+    // PRINT QR — satu label per pack, dengan QR setiap kode internal coil fisik
     public function print_qr($no_ros)
     {
         // Ambil semua pack untuk ROS ini
@@ -930,7 +930,7 @@ class Incoming extends Admin_Controller
             if ($is_virtual) {
                 // Virtual pack: ambil semua coils
                 $coils = $this->db->query("
-                    SELECT c.no_coil, c.berat_bersih, c.berat_kotor, c.is_baby_coil, c.qty_roll,
+                    SELECT c.no_coil, c.kode_internal, c.berat_bersih, c.berat_kotor, c.is_baby_coil, c.qty_roll,
                            c.id_gudang_ke, c.kd_gudang_ke,
                            m.nm_alias, m.nm_erp, m.nm_barang, m.id_barang,
                            w.nm_gudang AS nm_gudang_tujuan,
@@ -944,7 +944,7 @@ class Incoming extends Admin_Controller
                 ", [$no_ros])->result_array();
             } else {
                 $coils = $this->db->query("
-                    SELECT c.no_coil, c.berat_bersih, c.berat_kotor, c.is_baby_coil, c.qty_roll,
+                    SELECT c.no_coil, c.kode_internal, c.berat_bersih, c.berat_kotor, c.is_baby_coil, c.qty_roll,
                            c.id_gudang_ke, c.kd_gudang_ke,
                            m.nm_alias, m.nm_erp, m.nm_barang, m.id_barang,
                            w.nm_gudang AS nm_gudang_tujuan,
@@ -962,6 +962,7 @@ class Incoming extends Admin_Controller
             $total_nw = 0;
             $total_gw = 0;
             $materials = [];
+            $internal_codes = [];
             $thicknesses = [];
             $mat_thickness_collected = []; // track material yang sudah diambil thickness-nya
             foreach ($coils as $c) {
@@ -969,6 +970,11 @@ class Incoming extends Admin_Controller
                 if (!$is_mother_with_baby) {
                     $total_nw += (float) $c['berat_bersih'];
                     $total_gw += (float) $c['berat_kotor'];
+                    // Finalize Incoming hanya memasukkan coil fisik berbobot positif ke stok.
+                    $internal_code = trim((string) $c['kode_internal']);
+                    if ((float) $c['berat_bersih'] > 0 && $internal_code !== '') {
+                        $internal_codes[] = $internal_code;
+                    }
                 }
                 $mat_name = $c['nm_alias'] ?: $c['nm_erp'];
                 if ($mat_name && !in_array($mat_name, $materials ?? [])) {
@@ -995,8 +1001,11 @@ class Incoming extends Admin_Controller
                 }
             }
 
+            $internal_codes = array_values(array_unique($internal_codes));
+            sort($internal_codes, SORT_STRING);
             $results[] = [
                 'pack_code'        => $pack['pack_code'],
+                'kode_internal'    => $internal_codes,
                 'pack_no'          => $pack['pack_no'],
                 'no_ros'           => $pack['no_ros'],
                 'materials'        => $materials,
