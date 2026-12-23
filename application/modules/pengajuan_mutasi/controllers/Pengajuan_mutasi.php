@@ -413,6 +413,7 @@ class Pengajuan_mutasi extends Admin_Controller
             if (!isset($pack_groups[$pk])) {
                 $pack_groups[$pk] = [
                     'pack_code'   => $detail['pack_code'] ?: $pk,
+                    'kode_internal' => [],
                     'materials'   => [],
                     'thicknesses' => [],
                     'total_nw'    => 0,
@@ -427,6 +428,10 @@ class Pengajuan_mutasi extends Admin_Controller
             foreach ($detail['coils'] ?? [] as $coil) {
                 $pack_groups[$pk]['total_nw'] += (float) $coil['net_weight'];
                 $pack_groups[$pk]['total_gw'] += (float) $coil['gross_weight'];
+                $internal_code = trim((string) ($coil['kode_internal'] ?? ''));
+                if ($internal_code !== '') {
+                    $pack_groups[$pk]['kode_internal'][] = $internal_code;
+                }
             }
 
             // Thickness from inventory
@@ -438,11 +443,14 @@ class Pengajuan_mutasi extends Admin_Controller
             }
         }
 
-        // Build results per pack
+        // Build one label per pack with all internal codes.
         $results = [];
         foreach ($pack_groups as $pg) {
+            $internal_codes = array_values(array_unique($pg['kode_internal']));
+            sort($internal_codes, SORT_STRING);
             $results[] = [
                 'pack_code'        => $pg['pack_code'],
+                'kode_internal'    => $internal_codes,
                 'no_ros'           => '',
                 'materials'        => $pg['materials'],
                 'thicknesses'      => $pg['thicknesses'],

@@ -36,7 +36,7 @@ class Rate_negotiation_allowance extends Admin_Controller
     {
         $this->auth->restrict($this->managePermission);
 
-        $code_lv2 = trim($this->input->post('code_lv2'));
+        $code_lv2 = trim($this->input->post('code_lv2') ?? '');
         $rate_pct = (float) $this->input->post('rate_negotiation_allowance');
 
         if (empty($code_lv2)) {
@@ -146,7 +146,7 @@ class Rate_negotiation_allowance extends Admin_Controller
         $this->auth->restrict($this->manageAppPermission);
 
         $id     = (int) $this->input->post('id');
-        $reason = trim($this->input->post('reject_reason'));
+        $reason = trim($this->input->post('reject_reason') ?? '');
 
         if (empty($id)) {
             echo json_encode(['status' => 0, 'pesan' => 'Invalid request ID']);
@@ -189,7 +189,7 @@ class Rate_negotiation_allowance extends Admin_Controller
         }
 
         $request_id = (int) $this->input->get_post('request_id');
-        $code_lv2   = trim($this->input->get_post('code_lv2'));
+        $code_lv2   = trim($this->input->get_post('code_lv2') ?? '');
         $rate_pct   = $this->input->get_post('rate_pct');
 
         $active_rate_pct = 0.0;
