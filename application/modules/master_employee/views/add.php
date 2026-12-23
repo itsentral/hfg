@@ -468,8 +468,9 @@ $tanda               = (!empty($tanda)) ? $tanda : '';
             return val(n).replace(/[\s.\-]/g, '');
         };
         var isDate = function(s) {
-            if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
-            var d = new Date(s + 'T00:00:00');
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || s < '1900-01-01') return false;
+            // Parse tanggal kalender dalam UTC agar hasil ISO tidak bergeser karena zona waktu browser.
+            var d = new Date(s + 'T00:00:00Z');
             return !isNaN(d) && d.toISOString().slice(0, 10) === s;
         };
 
@@ -485,7 +486,8 @@ $tanda               = (!empty($tanda)) ? $tanda : '';
         if (hp !== '' && !/^\+?\d{8,15}$/.test(hp)) err.no_ponsel = 'Contact Number must be 8-15 digits (may start with +).';
         if (val('email') !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val('email'))) err.email = 'Invalid email format.';
 
-        var today = new Date().toISOString().slice(0, 10);
+        var now = new Date();
+        var today = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
         ['tgl_lahir', 'tgl_join', 'tgl_end'].forEach(function(n) {
             if (val(n) !== '' && !isDate(val(n))) err[n] = 'Invalid date (format YYYY-MM-DD).';
         });
