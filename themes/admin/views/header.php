@@ -270,14 +270,10 @@ if (!function_exists('get_company_logo')) {
 <body>
   <!-- [ Pre-loader ] start -->
   <div id="app-loader" class="app-loader">
-    <div class="app-loader__card">
-      <div class="app-loader__spinner"></div>
-
-      <div class="app-loader__text">
-        Loading
-        <span class="loader-dots">
-          <span></span><span></span><span></span>
-        </span>
+    <div class="app-loader__content">
+      <img class="app-loader__logo" src="<?= get_company_logo('logo'); ?>" alt="Logo">
+      <div class="app-loader__typing" aria-label="Loading">
+        <span class="app-loader__word">loading</span>
       </div>
     </div>
   </div>

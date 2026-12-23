@@ -85,8 +85,54 @@
             margin-bottom: 1px;
         }
 
+        .internal-code {
+            overflow-wrap: anywhere;
+        }
+
         .clear {
             clear: both;
+        }
+
+        .qr-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #000;
+            clear: both;
+        }
+
+        .qr-item {
+            flex: 0 0 calc(50% - 5px);
+            min-width: 0;
+            text-align: center;
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
+        .qr-item-code {
+            font-size: 10px;
+            font-weight: bold;
+            overflow-wrap: anywhere;
+            margin-bottom: 3px;
+        }
+
+        .qr-item img {
+            display: block;
+            width: 120px;
+            height: 120px;
+            margin: 0 auto;
+        }
+
+        .qr-grid-thickness {
+            margin-top: 4px;
+            text-align: right;
+        }
+
+        .qr-grid-thickness .thickness-badge {
+            position: static;
+            display: inline-block;
         }
     </style>
 </head>
@@ -98,36 +144,43 @@
     </div>
 
     <?php foreach ($results as $row): ?>
+        <?php
+        $internal_codes = $row['kode_internal'] ?? [];
+        $multiple_codes = count($internal_codes) > 1;
+        $qr_images = [];
+        foreach ($internal_codes as $code) {
+            require_once APPPATH . 'third_party/phpqrcode/qrlib.php';
+            ob_start();
+            QRcode::png($code, null, QR_ECLEVEL_M, 4, 1);
+            $qr_images[] = ['code' => $code, 'image' => base64_encode(ob_get_clean())];
+        }
+        ?>
         <div class="label-container">
             <div class="header-label">PACK LABEL</div>
 
-            <div class="qr-code">
-                <?php
-                require_once APPPATH . 'third_party/phpqrcode/qrlib.php';
+            <?php if (!$multiple_codes): ?>
+                <div class="qr-code">
+                    <?php if (!empty($qr_images)): ?>
+                        <img src="data:image/png;base64,<?= $qr_images[0]['image'] ?>" style="width: 120px; height: 120px; display: block;">
+                    <?php else: ?>
+                        <span>QR unavailable</span>
+                    <?php endif; ?>
 
-                $qr_content = $row['pack_code'];
-
-                ob_start();
-                QRcode::png($qr_content, null, QR_ECLEVEL_M, 4, 1);
-                $imageData = ob_get_contents();
-                ob_end_clean();
-
-                $base64 = base64_encode($imageData ?? '');
-                ?>
-                <img src="data:image/png;base64,<?= $base64 ?>" style="width: 120px; height: 120px; display: block;">
-
-                <?php if (!empty($row['thicknesses'])): ?>
-                    <div class="thickness-badge">
-                        <?= implode(' + ', array_map('htmlspecialchars', $row['thicknesses'] ?? [])) ?>
-                    </div>
-                <?php endif; ?>
-            </div>
+                    <?php if (!empty($row['thicknesses'])): ?>
+                        <div class="thickness-badge">
+                            <?= implode(' + ', array_map('htmlspecialchars', $row['thicknesses'])) ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
 
             <table class="info-table">
-                <tr>
-                    <td class="label-td">Pack No.</td>
-                    <td>: <?= htmlspecialchars((string) $row['pack_code']) ?></td>
-                </tr>
+                <?php if (!$multiple_codes): ?>
+                    <tr>
+                        <td class="label-td">Internal Code</td>
+                        <td class="internal-code">: <?= htmlspecialchars((string) ($internal_codes[0] ?? '-')) ?></td>
+                    </tr>
+                <?php endif; ?>
                 <tr>
                     <td class="label-td">ROS No.</td>
                     <td>: <?= htmlspecialchars((string) $row['no_ros']) ?></td>
@@ -163,7 +216,34 @@
                         <?php endif; ?>
                     </td>
                 </tr>
+                <?php if ($multiple_codes): ?>
+                    <tr>
+                        <td class="label-td">Internal Code</td>
+                        <td class="internal-code">:
+                            <ul class="material-list">
+                                <?php foreach ($internal_codes as $code): ?>
+                                    <li><?= htmlspecialchars((string) $code) ?></li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </td>
+                    </tr>
+                <?php endif; ?>
             </table>
+            <?php if ($multiple_codes): ?>
+                <div class="qr-grid">
+                    <?php foreach ($qr_images as $qr): ?>
+                        <div class="qr-item">
+                            <div class="qr-item-code"><?= htmlspecialchars((string) $qr['code']) ?></div>
+                            <img src="data:image/png;base64,<?= $qr['image'] ?>" alt="QR <?= htmlspecialchars((string) $qr['code']) ?>">
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php if (!empty($row['thicknesses'])): ?>
+                    <div class="qr-grid-thickness">
+                        <span class="thickness-badge"><?= implode(' + ', array_map('htmlspecialchars', $row['thicknesses'])) ?></span>
+                    </div>
+                <?php endif; ?>
+            <?php endif; ?>
             <div class="clear"></div>
         </div>
     <?php endforeach; ?>
