@@ -52,11 +52,12 @@ class Unpack_coil extends Admin_Controller
         $col_map = array(
             1 => 'h.unpack_no',
             2 => 'h.pack_code',
-            3 => 'material_count',
-            4 => 'roll_count',
-            5 => 'h.net_weight_actual',
-            6 => 'h.tgl_unpack',
-            7 => 'h.status',
+            3 => 'kode_internal',
+            4 => 'material_count',
+            5 => 'roll_count',
+            6 => 'h.net_weight_actual',
+            7 => 'h.tgl_unpack',
+            8 => 'h.status',
         );
         $order_by = isset($col_map[$order_col]) ? $col_map[$order_col] : 'h.created_at';
 
@@ -105,6 +106,7 @@ class Unpack_coil extends Admin_Controller
                 "<div class='text-center'>" . $no . "</div>",
                 htmlspecialchars((string) $row['unpack_no']),
                 "<span class='badge bg-primary'>" . htmlspecialchars((string) $row['pack_code']) . "</span>",
+                $this->_internal_codes_list($row['kode_internal']),
                 "<div class='text-center'>" . (int) $row['material_count'] . "</div>",
                 "<div class='text-center'>" . (int) $row['roll_count'] . "</div>",
                 "<div class='text-end'>" . number_format((float) $row['net_weight_actual'], 2) . "</div>",
@@ -164,6 +166,7 @@ class Unpack_coil extends Admin_Controller
 
         $data['mode']      = 'edit';
         $data['unpack_no'] = $unpack_no;
+        $header['pack_label'] = $this->_pack_label($header);
         $data['existing']  = array('header' => $header, 'materials' => $materials);
         $this->template->render('form_add', $data);
     }
@@ -183,7 +186,8 @@ class Unpack_coil extends Admin_Controller
         foreach ($rows as $r) {
             $results[] = array(
                 'id'   => $r['id_pack'],
-                'text' => $r['pack_code'] . ' (' . (int) $r['material_count'] . ' material, ' . (int) $r['coil_count'] . ' coil)',
+                'text' => $this->_pack_label($r) . ' (' . (int) $r['material_count'] . ' material, ' . (int) $r['coil_count'] . ' coil)',
+                'pack_label' => $this->_pack_label($r),
                 'data' => $r,
             );
         }
@@ -653,6 +657,7 @@ class Unpack_coil extends Admin_Controller
         }
         unset($m);
 
+        $header['pack_label'] = $this->_pack_label($header);
         $data['header']    = $header;
         $data['materials'] = $materials;
         $this->template->render('view', $data);
@@ -713,6 +718,27 @@ class Unpack_coil extends Admin_Controller
     // ---------------------------------------------------------------
     // HELPER: JSON output
     // ---------------------------------------------------------------
+
+    private function _pack_label($row)
+    {
+        $codes = trim((string) ($row['kode_internal'] ?? ''));
+        return ($codes !== '' ? $codes . ' - ' : '') . $row['pack_code'];
+    }
+
+    private function _internal_codes_list($value)
+    {
+        $codes = array_values(array_filter(array_map('trim', explode(',', (string) $value)), function ($code) {
+            return $code !== '';
+        }));
+        $codes = array_map('htmlspecialchars', array_unique($codes));
+        if (empty($codes)) {
+            return '-';
+        }
+        if (count($codes) === 1) {
+            return reset($codes);
+        }
+        return '<ul class="list-unstyled mb-0"><li>' . implode('</li><li>', $codes) . '</li></ul>';
+    }
 
     private function _json($data)
     {

@@ -188,6 +188,7 @@ $ENABLE_VIEW   = has_permission('Spk_Material.View');
         // ---------------------------------------------------------------
         $(document).on('click', '.btn-release-spk', function() {
             var spkNo = $(this).attr('data-spk');
+            var spkId = $(this).attr('data-id');
             if (!spkNo) return;
 
             Swal.fire({
@@ -213,7 +214,8 @@ $ENABLE_VIEW   = has_permission('Spk_Material.View');
                     url: BASE_URL + '/release_spk',
                     type: 'POST',
                     data: {
-                        spk_no: spkNo
+                        spk_no: spkNo,
+                        id_spk: spkId
                     },
                     dataType: 'json',
                     success: function(res) {

@@ -90,7 +90,7 @@ class Production_weighing_model extends CI_Model
     {
         $coil_data = $this->db
             ->select('d.*, s.spk_no, s.status AS status_spk, s.nm_produk_fg')
-            ->from('tr_spk_material_detail d')
+            ->from('tr_spk_material_detail d')->where('d.id_spk', null)
             ->join('tr_spk_production s', 's.spk_no = d.spk_no')
             ->where('d.no_coil', $no_coil)
             ->where('s.status', 'In Process')

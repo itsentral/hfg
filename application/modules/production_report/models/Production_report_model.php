@@ -31,30 +31,32 @@ class Production_report_model extends CI_Model
     public function get_spk_list($search = null)
     {
         $this->db->select('
+            h.id,
             h.spk_no,
             h.tgl_spk,
             h.status,
+            h.is_delete,
             h.catatan,
             COALESCE(SUM(d.target_qty), 0) AS total_target_qty,
             COUNT(d.id) AS total_items,
             GROUP_CONCAT(CONCAT(d.nm_produk_fg, " (", d.target_qty, " pcs)") SEPARATOR ", ") AS produk_fg_summary,
             (SELECT pr.id FROM production_reports pr 
              JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail 
-             WHERE d2.spk_no = h.spk_no ORDER BY pr.id DESC LIMIT 1) AS report_id,
+             WHERE d2.id_spk = h.id AND ((h.is_delete = 0 AND h.status <> "Cancelled") OR pr.status_draft = 0) ORDER BY pr.id DESC LIMIT 1) AS report_id,
             (SELECT pr.status_draft FROM production_reports pr 
              JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail 
-             WHERE d2.spk_no = h.spk_no ORDER BY pr.id DESC LIMIT 1) AS report_status_draft
+             WHERE d2.id_spk = h.id AND ((h.is_delete = 0 AND h.status <> "Cancelled") OR pr.status_draft = 0) ORDER BY pr.id DESC LIMIT 1) AS report_status_draft
         ', false);
         $this->db->from('tr_spk_material_header h');
-        $this->db->where('h.is_delete', 0);
-        $this->db->join('tr_spk_material_detail d', 'd.spk_no = h.spk_no', 'left');
+        $this->db->join('tr_spk_material_detail d', 'd.id_spk = h.id', 'left');
         $this->db->where("(
-            h.status = 'Released'
+            (h.is_delete = 0 AND h.status = 'Released')
             OR EXISTS (
                 SELECT 1
                 FROM production_reports pr_ex
                 JOIN tr_spk_material_detail d_ex ON d_ex.id = pr_ex.id_tr_spk_detail
-                WHERE d_ex.spk_no = h.spk_no
+                WHERE d_ex.id_spk = h.id
+                  AND ((h.is_delete = 0 AND h.status <> 'Cancelled') OR pr_ex.status_draft = 0)
             )
         )", null, false);
 
@@ -65,39 +67,50 @@ class Production_report_model extends CI_Model
             $this->db->group_end();
         }
 
-        $this->db->group_by('h.spk_no');
+        $this->db->group_by('h.id');
         $this->db->order_by('h.tgl_spk', 'DESC');
         $this->db->order_by('h.spk_no', 'DESC');
 
-        $rows = $this->db->get()->result_array();
-        $this->load->helper('material_stock');
-        foreach ($rows as &$row) {
-            $row['harga_beli'] = material_stock_costbook($this->db, $row);
-            $row['weight'] = material_stock_book_weight($this->db, $row);
-        }
-        unset($row);
-        return $rows;
+        return $this->db->get()->result_array();
     }
 
-    public function get_spk_header($spk_no, $include_deleted = false)
+    public function get_spk_header($spk_no, $include_deleted = false, $id_spk = null)
     {
-        if (!$include_deleted) {
-            $this->db->where('is_delete', 0);
+        if ($id_spk !== null) {
+            $this->db->where('id', (int) $id_spk);
+            if (!$include_deleted) {
+                $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->where('status <>', 'Cancelled');
+            }
+        } else {
+            $this->db->where('spk_no', $spk_no);
+            if (!$include_deleted) {
+                $this->db->where('is_delete', 0);
+                $this->db->where('status <>', 'Cancelled');
+            }
+            $this->db->order_by('id', 'DESC')->limit(1);
         }
-        $header = $this->db->where('spk_no', $spk_no)->get('tr_spk_material_header')->row_array();
+        $header = $this->db->get('tr_spk_material_header')->row_array();
         if ($header) {
-            $first_detail = $this->db->where('spk_no', $spk_no)->order_by('urut', 'ASC')->get('tr_spk_material_detail')->row_array();
+            $this->db->where('id_spk', (int) $header['id'])
+                ->order_by('urut', 'ASC');
+            $first_detail = $this->db->get('tr_spk_material_detail')->row_array();
             $header['primary_spk_detail_id'] = $first_detail ? $first_detail['id'] : null;
         }
         return $header;
     }
 
-    public function get_draft_by_spk($spk_no)
+    public function get_draft_by_spk($spk_no, $id_spk = null)
     {
+        $id_spk_row = $this->get_spk_header($spk_no, false, $id_spk);
+        if (!$id_spk_row) {
+            return null;
+        }
+        $id_spk = (int) $id_spk_row['id'];
+
         $draft = $this->db->select('pr.id')
             ->from('production_reports pr')
             ->join('tr_spk_material_detail d', 'd.id = pr.id_tr_spk_detail')
-            ->where('d.spk_no', $spk_no)
+            ->where('d.id_spk', (int) $id_spk)
             ->where('pr.status_draft', 1)
             ->order_by('pr.id', 'DESC')
             ->limit(1)
@@ -109,8 +122,13 @@ class Production_report_model extends CI_Model
         return null;
     }
 
-    public function get_spk_products($spk_no)
+    public function get_spk_products($spk_no, $id_spk = null)
     {
+        $id_spk = $this->get_spk_header($spk_no, false, $id_spk);
+        if (!$id_spk) {
+            return [];
+        }
+
         $this->db->select('
             d.id AS id_tr_spk_detail,
             d.spk_no,
@@ -133,7 +151,7 @@ class Production_report_model extends CI_Model
         ');
         $this->db->from('tr_spk_material_detail d');
         $this->db->join('product_lvl_4 p', 'p.code_lv4 = d.id_produk_fg', 'left');
-        $this->db->where('d.spk_no', $spk_no);
+        $this->db->where('d.id_spk', (int) $id_spk['id']);
         $this->db->order_by('d.urut', 'ASC');
 
         $res = $this->db->get()->result_array();
@@ -330,9 +348,9 @@ class Production_report_model extends CI_Model
     /**
      * Periksa ketersediaan Product Costing untuk seluruh produk FG pada SPK.
      */
-    public function check_costing_availability_for_spk($spk_no)
+    public function check_costing_availability_for_spk($spk_no, $id_spk = null)
     {
-        $products = $this->get_spk_products($spk_no);
+        $products = $this->get_spk_products($spk_no, $id_spk);
         $missing = [];
         $available = [];
 
@@ -493,7 +511,7 @@ class Production_report_model extends CI_Model
         return $res;
     }
 
-    public function save_production_report($header_data, $materials, $items, $scraps, $claims = [], $existing_report_id = null, $user_id = null, $journal_writer = null)
+    public function save_production_report($header_data, $materials, $items, $scraps, $claims = [], $existing_report_id = null, $user_id = null, $journal_writer = null, $expected_spk_id = null)
     {
         $this->stock_out_error = null;
         $this->stock_out_changes = [];
@@ -508,20 +526,26 @@ class Production_report_model extends CI_Model
                 'SELECT * FROM production_reports WHERE id = ? FOR UPDATE', [$existing_report_id]
             )->row_array();
             if (!$old_posted_report) throw new RuntimeException('The edited report was not found.');
+            if ((string)($old_posted_report['id_tr_spk_detail'] ?? '') !== (string)($header_data['id_tr_spk_detail'] ?? '')) {
+                throw new RuntimeException('The SPK reference of an existing report cannot change.');
+            }
             if ((int)$old_posted_report['status_draft'] === 0) {
-                if ((string)$old_posted_report['id_tr_spk_detail'] !== (string)$header_data['id_tr_spk_detail']) {
-                    throw new RuntimeException('The SPK reference of a final report cannot change during a correction.');
-                }
                 production_stock_unpost($this->db, $existing_report_id, $user_id, $this->stock_out_changes);
             }
         }
         if (!empty($header_data['id_tr_spk_detail'])) {
             // Serialisasikan finalisasi/edit untuk SPK yang sama.
             $activeSpk = $this->db->query(
-                'SELECT h.spk_no FROM tr_spk_material_header h JOIN tr_spk_material_detail d ON d.spk_no = h.spk_no WHERE d.id = ? AND h.is_delete = 0 FOR UPDATE',
+                "SELECT h.id, h.spk_no FROM tr_spk_material_header h JOIN tr_spk_material_detail d ON d.id_spk = h.id WHERE d.id = ? AND h.is_delete = 0 AND h.status = 'Released' FOR UPDATE",
                 [$header_data['id_tr_spk_detail']]
             )->row_array();
-            if (!$activeSpk) throw new RuntimeException('The SPK is no longer active.');
+            if (!$activeSpk || ($expected_spk_id !== null && (int)$activeSpk['id'] !== (int)$expected_spk_id)
+                || (!empty($header_data['no_spk']) && strcasecmp($header_data['no_spk'], $activeSpk['spk_no']) !== 0)) {
+                throw new RuntimeException('The SPK reference has changed or is no longer released. Reopen the report.');
+            }
+            $header_data['no_spk'] = $activeSpk['spk_no'];
+        } elseif ($expected_spk_id !== null) {
+            throw new RuntimeException('An SPK product reference is required.');
         }
 
         // 1. Tentukan fallback Varian BOM dari SPK untuk Stok Bebas & KW2 (FR-48, FR-74)
@@ -1822,8 +1846,7 @@ class Production_report_model extends CI_Model
                 $spk_no = $spk_d->spk_no;
             }
         }
-        $parent = kartu_stok_extract_parent_spk($spk_no);
-        return $parent !== '' ? $parent : $spk_no;
+        return $spk_no;
     }
 
     /** Field production_reports yang dipakai template jurnal JV016 (master_oto_jurnal_detail.field) */
@@ -1844,10 +1867,16 @@ class Production_report_model extends CI_Model
      */
     private function _round_jurnal_fields(array &$h)
     {
+        $scrap_total = isset($h['persediaan_waste'], $h['biaya_scrap_60'])
+            ? round((float) $h['persediaan_waste'] + (float) $h['biaya_scrap_60']) : null;
         foreach ($this->_jurnal_template_fields() as $f) {
             if (array_key_exists($f, $h)) {
                 $h[$f] = round((float) $h[$f], 0);
             }
+        }
+        // Round the 40% inventory portion, then allocate the remaining rupiah to the 60% expense.
+        if ($scrap_total !== null) {
+            $h['biaya_scrap_60'] = $scrap_total - (float) $h['persediaan_waste'];
         }
         $total_cogm = 0.0;
         foreach (['cogm_material', 'cogm_labor_cost_pc', 'cogm_foh_pc', 'cogm_bpp_pc', 'cogm_consumable_pc', 'cogm_biaya_koordinasi_pc', 'cogm_biaya_scrap_pc'] as $f) {
@@ -1943,6 +1972,9 @@ class Production_report_model extends CI_Model
         }
 
         $no_trs  = $this->_resolve_report_parent_spk($report_id, $header_data);
+        $spk_detail = !empty($header_data['id_tr_spk_detail'])
+            ? $this->db->get_where('tr_spk_material_detail', ['id' => $header_data['id_tr_spk_detail']])->row_array() : null;
+        $id_spk = $spk_detail['id_spk'] ?? null;
         $user_id = $user_id ?: ($this->auth ? $this->auth->user_id() : '1');
         $now     = !empty($created_at) ? $created_at : date('Y-m-d H:i:s');
 
@@ -2073,6 +2105,7 @@ class Production_report_model extends CI_Model
                 kartu_stok_record_entry([
                     'id_coil'              => $cid,
                     'no_trs'               => $no_trs,
+                    'id_spk'               => $id_spk,
                     'id_material'          => $coil['id_material'],
                     'nm_material'          => $coil['nm_material'],
                     'no_coil'              => $coil['no_coil'],
@@ -2097,6 +2130,7 @@ class Production_report_model extends CI_Model
                 kartu_stok_record_entry([
                     'id_coil'              => $cid,
                     'no_trs'               => $no_trs,
+                    'id_spk'               => $id_spk,
                     'id_material'          => $coil['id_material'],
                     'nm_material'          => $coil['nm_material'],
                     'no_coil'              => $coil['no_coil'],
@@ -2186,7 +2220,7 @@ class Production_report_model extends CI_Model
         }
 
         $spk_detail = $this->db->where('id', $header['id_tr_spk_detail'])->get('tr_spk_material_detail')->row_array();
-        $spk_header = $spk_detail ? $this->get_spk_header($spk_detail['spk_no'], true) : null;
+        $spk_header = !empty($spk_detail['id_spk']) ? $this->get_spk_header($spk_detail['spk_no'], true, $spk_detail['id_spk']) : null;
         $mesin = $this->db->where('id', $header['id_asset_machine'])->get('asset')->row_array();
 
         return [

@@ -104,7 +104,7 @@ $ex      = $existing;
                     <thead class="text-center align-middle">
                         <tr>
                             <th rowspan="2" width="4%">No</th>
-                            <th rowspan="2">Pack</th>
+                            <th rowspan="2">Kode Internal / Pack</th>
                             <th rowspan="2">Material</th>
                             <th rowspan="2">No Coil</th>
                             <th rowspan="2" width="10%">Coil Count (Baby Coil Rolls)</th>
@@ -208,7 +208,7 @@ $ex      = $existing;
         // ---------------- SELECT2 pack ----------------
         if (MODE === 'add') {
             $('#select-pack').select2({
-                placeholder: 'Search & select pack...',
+                placeholder: 'Search Kode Internal or Pack...',
                 ajax: {
                     url: BASE_URL + '/get_confirmed_packs',
                     dataType: 'json',
@@ -233,6 +233,7 @@ $ex      = $existing;
                 currentPack = {
                     id_pack: d.id_pack,
                     pack_code: d.pack_code,
+                    pack_label: e.params.data.pack_label,
                     request_id: d.request_id
                 };
                 loadPackMaterials(d.id_pack);
@@ -347,7 +348,7 @@ $ex      = $existing;
 
                 if (i === 0) {
                     tr += '<td class="text-center" rowspan="' + rowspan + '">1</td>' +
-                        '<td rowspan="' + rowspan + '"><span class="badge bg-primary">' + currentPack.pack_code + '</span></td>';
+                        '<td rowspan="' + rowspan + '">' + $('<div>').text(currentPack.pack_label || currentPack.pack_code).html() + '</td>';
                 }
 
                 tr += '<td>' + (m.nm_material || '') + '</td>' +
@@ -777,10 +778,11 @@ $ex      = $existing;
             currentPack = {
                 id_pack: h.id_pack,
                 pack_code: h.pack_code,
+                pack_label: h.pack_label,
                 request_id: h.request_id
             };
 
-            var opt = new Option(h.pack_code, h.id_pack, true, true);
+            var opt = new Option(h.pack_label || h.pack_code, h.id_pack, true, true);
             $('#select-pack').append(opt).trigger('change');
 
             $('#pack-kulit').val(h.catatan_kulit || '');

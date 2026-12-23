@@ -108,6 +108,7 @@ if (!function_exists('kartu_stok_record_entry')) {
         $data = [
             'id_coil'              => $id_coil,
             'no_trs'               => isset($params['no_trs']) ? trim((string) $params['no_trs']) : '-',
+            'id_spk'               => !empty($params['id_spk']) ? (int) $params['id_spk'] : null,
             'id_material'          => isset($params['id_material']) ? trim((string) $params['id_material']) : '',
             'nm_material'          => isset($params['nm_material']) ? $params['nm_material'] : null,
             'no_coil'              => isset($params['no_coil']) ? $params['no_coil'] : null,
