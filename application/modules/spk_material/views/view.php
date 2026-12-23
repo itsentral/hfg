@@ -144,7 +144,7 @@ $badge_class = $status_badges[$spk['status'] ?? ''] ?? 'bg-secondary';
                     <a href="<?= site_url('spk_material') ?>" class="btn btn-sm btn-secondary">
                         <i class="fa fa-arrow-left"></i> Back
                     </a>
-                    <a href="<?= site_url('spk_material/print_pdf') . '?spk_no=' . rawurlencode((string) $spk['spk_no']) ?>" target="_blank" class="btn btn-sm btn-primary">
+                    <a href="<?= site_url('spk_material/print_pdf') . '?spk_no=' . rawurlencode((string) $spk['spk_no']) . '&id=' . (int) $spk['id'] ?>" target="_blank" class="btn btn-sm btn-primary">
                         <i class="fa fa-file-pdf"></i> Print PDF
                     </a>
                 </div>

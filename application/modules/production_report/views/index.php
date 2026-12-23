@@ -485,6 +485,9 @@
           let badgeHtml = '';
           if (st === 'Done') {
             badgeHtml = '<span class="badge-sub-status badge-sub-done"><i class="fa fa-check-circle"></i> Done</span>';
+            if (Number(params.data.is_delete) === 1 || params.data.status === 'Cancelled') {
+              badgeHtml += ' <span class="badge bg-secondary">Archived SPK</span>';
+            }
           } else if (st === 'On Hold') {
             badgeHtml = '<span class="badge-sub-status badge bg-danger text-white py-1 px-2"><i class="fa fa-pause-circle me-1"></i>SPK Is On Hold (' + (params.data.hold_claim_no || '') + ')</span>';
           } else if (st === 'Draft') {
@@ -556,12 +559,12 @@
               '</div>';
           } else if ((reportStatus === 'Draft' || reportStatus === 'On Hold') && spkNo) {
             return '<div class="d-flex align-items-center justify-content-center w-100">' +
-              '<a href="<?= site_url('production_report/create') ?>?spk_no=' + encodeURIComponent(spkNo) + '" class="btn btn-sm btn-warning py-1 px-2 text-dark">' +
+              '<a href="<?= site_url('production_report/create') ?>?spk_no=' + encodeURIComponent(spkNo) + '&id=' + encodeURIComponent(params.data.id) + '" class="btn btn-sm btn-warning py-1 px-2 text-dark">' +
                 '<i class="fa fa-edit me-1"></i>Continue Draft</a>' +
               '</div>';
           } else {
             return '<div class="d-flex align-items-center justify-content-center w-100">' +
-              '<a href="<?= site_url('production_report/create') ?>?spk_no=' + encodeURIComponent(spkNo) + '" class="btn btn-sm btn-primary py-1 px-2">' +
+              '<a href="<?= site_url('production_report/create') ?>?spk_no=' + encodeURIComponent(spkNo) + '&id=' + encodeURIComponent(params.data.id) + '" class="btn btn-sm btn-primary py-1 px-2">' +
                 'Create Report <i class="fa fa-arrow-right ms-1"></i></a>' +
               '</div>';
           }

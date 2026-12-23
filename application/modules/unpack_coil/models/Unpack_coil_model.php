@@ -27,7 +27,8 @@ class Unpack_coil_model extends BF_Model
 
     private function _build_list_query($search)
     {
-        $this->db->select("h.*,
+        $internal_codes = $this->_report_internal_codes_sql();
+        $this->db->select("h.*, {$internal_codes} AS kode_internal,
             (SELECT COUNT(*) FROM tr_unpack_coil_material m
                 WHERE m.unpack_no = h.unpack_no AND m.is_delete = 0) AS material_count,
             (SELECT COALESCE(SUM(m.jumlah_coil_roll),0) FROM tr_unpack_coil_material m
@@ -39,8 +40,21 @@ class Unpack_coil_model extends BF_Model
             $this->db->group_start();
             $this->db->like('h.unpack_no', $search);
             $this->db->or_like('h.pack_code', $search);
+            $pattern = "'%" . $this->db->escape_like_str($search) . "%'";
+            $this->db->or_where("{$internal_codes} LIKE {$pattern} ESCAPE '!'", null, FALSE);
             $this->db->group_end();
         }
+    }
+
+    private function _report_internal_codes_sql()
+    {
+        return "COALESCE(
+            (SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(c.kode_internal), '') ORDER BY c.kode_internal SEPARATOR ', ')
+             FROM warehouse_stock_coil c
+             WHERE c.no_ipp = h.unpack_no AND c.id_pack = h.id_pack AND c.is_baby_coil = 0),
+            (SELECT GROUP_CONCAT(DISTINCT NULLIF(TRIM(m.kode_internal), '') ORDER BY m.kode_internal SEPARATOR ', ')
+             FROM tr_unpack_coil_material m WHERE m.unpack_no = h.unpack_no AND m.is_delete = 0)
+        )";
     }
 
     // ===============================================================
@@ -53,10 +67,11 @@ class Unpack_coil_model extends BF_Model
         $this->load->helper('pack_code');
         $packOrder = pack_code_order_sql();
         $params = array();
-        $like = '';
+        $having = '';
         if (!empty($search)) {
-            $like = " AND (wp.pack_code LIKE ? OR wsc.no_coil LIKE ?)";
+            $having = "HAVING wp.pack_code LIKE ? OR MAX(wsc.no_coil LIKE ? OR wsc.kode_internal LIKE ?) = 1";
             $s = '%' . $search . '%';
+            $params[] = $s;
             $params[] = $s;
             $params[] = $s;
         }
@@ -66,6 +81,7 @@ class Unpack_coil_model extends BF_Model
                 wp.pack_code,
                 wp.id                           AS id_pack,
                 NULL                            AS request_id,
+                GROUP_CONCAT(DISTINCT NULLIF(TRIM(wsc.kode_internal), '') ORDER BY wsc.kode_internal SEPARATOR ', ') AS kode_internal,
                 COUNT(DISTINCT wsc.id)          AS coil_count,
                 COUNT(DISTINCT wsc.id_material) AS material_count
             FROM warehouse_pack wp
@@ -80,8 +96,8 @@ class Unpack_coil_model extends BF_Model
                   WHERE uh.id_pack = wp.id
                     AND uh.is_delete = 0
               )
-              {$like}
             GROUP BY wp.pack_code, wp.id
+            {$having}
             ORDER BY {$packOrder}
         ";
 
@@ -363,8 +379,9 @@ class Unpack_coil_model extends BF_Model
 
     public function get_header($unpack_no)
     {
+        $internal_codes = $this->_report_internal_codes_sql();
         return $this->db->query(
-            "SELECT * FROM tr_unpack_coil_header WHERE unpack_no = ? AND is_delete = 0 LIMIT 1",
+            "SELECT h.*, {$internal_codes} AS kode_internal FROM tr_unpack_coil_header h WHERE h.unpack_no = ? AND h.is_delete = 0 LIMIT 1",
             array($unpack_no)
         )->row_array();
     }

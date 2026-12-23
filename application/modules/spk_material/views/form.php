@@ -155,6 +155,7 @@ $shift_names = $is_edit ? (isset($spk['shift_names']) ? $spk['shift_names'] : ''
             <form id="formSpk">
                 <input type="hidden" name="mode" value="<?= $mode ?>">
                 <?php if ($is_edit): ?>
+                    <input type="hidden" id="id_spk" name="id" value="<?= (int) $spk['id'] ?>">
                     <input type="hidden" id="original_spk_no" name="original_spk_no" value="<?= htmlspecialchars((string) $spk_no, ENT_QUOTES, 'UTF-8') ?>">
                 <?php endif; ?>
 
@@ -165,6 +166,7 @@ $shift_names = $is_edit ? (isset($spk['shift_names']) ? $spk['shift_names'] : ''
                         <input type="text" id="spk_no" name="spk_no" class="form-control" maxlength="30"
                             value="<?= htmlspecialchars((string) $spk_no, ENT_QUOTES, 'UTF-8') ?>"
                             placeholder="Enter SPK No" required>
+                        <div class="form-text">Nomor SPK yang sudah Cancelled/dihapus boleh dipakai lagi.</div>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label">SPK Date <span class="text-danger">*</span></label>
@@ -624,6 +626,7 @@ $shift_names = $is_edit ? (isset($spk['shift_names']) ? $spk['shift_names'] : ''
 
             var formData = {
                 mode: MODE,
+                id: MODE === 'edit' ? $('#id_spk').val() : '',
                 spk_no: $('#spk_no').val().trim(),
                 original_spk_no: MODE === 'edit' ? $('#original_spk_no').val() : '',
                 tgl_spk: $('#tgl_spk').val(),

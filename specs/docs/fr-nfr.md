@@ -104,9 +104,20 @@ mock-up sheet with explicit input/database/formula concepts per column.
     Tombol Edit di index SPK Material tersedia bagi pengguna dengan izin `Spk_Material.Manage`
     selama status SPK termasuk Material Requested, Material On Load, atau Material Confirmed.
     No. SPK (`spk_no`) diisi manual saat Add dan dapat diubah pada Edit selama SPK belum Released
-    (penyesuaian user 2026-12-22). Nomor wajib unik termasuk SPK Cancelled dan soft-deleted.
-    Perubahan nomor mengarsipkan header nomor lama dengan `is_delete = 1` agar nomor tersebut
-    tetap tidak dapat dipakai ulang, serta memindahkan referensi aktif dengan mempertahankan ID detail.
+    (penyesuaian user 2026-12-22). Nomor boleh dipakai ulang untuk SEMUA SPK berstatus Cancelled
+    atau soft-deleted; pemakaian ulang membuat header baru sehingga satu nomor dapat memiliki
+    beberapa baris histori, tetapi hanya satu yang aktif. Identitas baris memakai `id` (PK);
+    `active_spk_no` (generated) dijaga unik untuk baris aktif sehingga nomor aktif tidak dapat
+    ganda. Detail memakai `id_spk` agar histori SPK lama tidak bercampur dengan SPK baru.
+    ID header dipakai pada action Edit, Release, View, scan pack, konfirmasi request, dan
+    Production Report. Server memvalidasi ID header dan nomor pada proses transaksi. Draft dan
+    laporan final mempertahankan referensi detail asal. Kartu Pemakaian Material menyimpan `id_spk`
+    untuk scan pack dan posting laporan produksi. Permintaan Pending/Material On Load dibatalkan
+    saat header dibatalkan. Coil yang sudah dipindah tetap berada pada lokasi fisik tercatat;
+    transaksi perpindahan serta pemakaian material yang telah terjadi tetap dapat ditelusuri.
+    `tr_warehouse_request_header.spk_coil_no` (`VARCHAR(50) NULL`, unique) mempertahankan
+    nomor surat yang sudah diterbitkan. Counter melihat nomor surat terbit dan ID induk agar nomor
+    tetap unik setelah penggantian atau pemakaian ulang nomor SPK.
     Layout View mengikuti header dan kartu produk form Add/Edit. `tr_spk_material_header.is_delete`
     (`TINYINT(1) NOT NULL DEFAULT 0`) menandai soft delete. Daftar dan transaksi aktif hanya
     memakai `is_delete = 0`, tanpa tombol Delete.
@@ -279,7 +290,7 @@ Setiap FR nantinya di-decompose jadi satu atau lebih UC (Route 1/2) saat masuk
   dirujuk template jurnal JV016 (`master_oto_jurnal_detail.field`, lewat `ms_jurnal_mapping`) **disimpan tanpa
   desimal** (dibulatkan ke Rupiah penuh). Agar Debit = Kredit tetap terjaga setelah pembulatan, Total COGM =
   jumlah tujuh komponen COGM yang sudah dibulatkan, Total Inventory FG = Total COGM − Loss KW 2 (20%), dan
-  Biaya KW 2 20% = Loss KW 2 (20%).
+  Biaya KW 2 20% = Loss KW 2 (20%). Nilai scrap jurnal dibulatkan sebagai total, kemudian nilai persediaan waste dibulatkan dari porsi 40% dan sisa Rupiah dialokasikan ke beban FOH 60%. Posting jurnal harus seimbang.
 
 ### Field-level baru dari ERD revisi klien (Rev.1) — 2026-09-22
 

@@ -82,7 +82,7 @@ class Production_issue_model extends CI_Model
      */
     public function get_spk_details($spk_no)
     {
-        return $this->db->get_where('tr_spk_material_detail', ['spk_no' => $spk_no])->result();
+        return $this->db->get_where('tr_spk_material_detail', ['spk_no' => $spk_no, 'id_spk' => null])->result();
     }
 
     /**
@@ -93,7 +93,7 @@ class Production_issue_model extends CI_Model
         return $this->db->select('l.*, u.name AS nama_user')
             ->from('tr_spk_scan_log l')
             ->join('users u', 'u.id = l.scan_user', 'left')
-            ->where('l.spk_no', $spk_no)
+            ->where('l.spk_no', $spk_no)->where('l.id_spk', null)
             ->order_by('l.scan_time', 'DESC')
             ->get()->result();
     }
@@ -128,10 +128,10 @@ class Production_issue_model extends CI_Model
      */
     public function check_and_set_in_process($spk_no)
     {
-        $total_coil = $this->db->where('spk_no', $spk_no)
+        $total_coil = $this->db->where('spk_no', $spk_no)->where('id_spk', null)
             ->count_all_results('tr_spk_material_detail');
 
-        $scanned = $this->db->where('spk_no', $spk_no)
+        $scanned = $this->db->where('spk_no', $spk_no)->where('id_spk', null)
             ->where('scan_status', 'scanned')
             ->count_all_results('tr_spk_material_detail');
 
@@ -172,6 +172,7 @@ class Production_issue_model extends CI_Model
 
         // 2. Cek coil terdaftar di detail SPK
         $coil_detail = $this->db->get_where('tr_spk_material_detail', [
+            'id_spk' => null,
             'spk_no'  => $spk_no,
             'no_coil' => $no_coil,
         ])->row();
@@ -268,7 +269,7 @@ class Production_issue_model extends CI_Model
         ]);
 
         // 2. Update scan_status di tr_spk_material_detail ke 'scanned'
-        $this->db->where(['spk_no' => $spk_no, 'no_coil' => $no_coil])
+        $this->db->where(['spk_no' => $spk_no, 'no_coil' => $no_coil, 'id_spk' => null])
             ->update('tr_spk_material_detail', ['scan_status' => 'scanned']);
 
         // 3. Catat scan log sukses
@@ -295,8 +296,8 @@ class Production_issue_model extends CI_Model
         $all_scanned = $this->check_and_set_in_process($spk_no);
 
         // Hitung progress
-        $total   = $this->db->where('spk_no', $spk_no)->count_all_results('tr_spk_material_detail');
-        $scanned = $this->db->where('spk_no', $spk_no)->where('scan_status', 'scanned')->count_all_results('tr_spk_material_detail');
+        $total   = $this->db->where('spk_no', $spk_no)->where('id_spk', null)->count_all_results('tr_spk_material_detail');
+        $scanned = $this->db->where('spk_no', $spk_no)->where('id_spk', null)->where('scan_status', 'scanned')->count_all_results('tr_spk_material_detail');
 
         return [
             'success' => true,
@@ -353,7 +354,7 @@ class Production_issue_model extends CI_Model
                 d.net_weight
             FROM tr_production_plan_coil_alloc a
             LEFT JOIN tr_spk_production s ON s.plan_no = a.plan_no
-            LEFT JOIN tr_spk_material_detail d ON d.spk_no = s.spk_no AND d.no_coil = a.no_coil
+            LEFT JOIN tr_spk_material_detail d ON d.spk_no = s.spk_no AND d.id_spk IS NULL AND d.no_coil = a.no_coil
             LEFT JOIN tr_stock_move_prod m ON m.no_coil = a.no_coil AND m.spk_no = s.spk_no
             WHERE a.status_alloc = 'issued'
             ORDER BY m.move_time DESC

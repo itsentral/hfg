@@ -200,7 +200,7 @@ if (!empty($scan_pack_history)) {
         <span class="text-muted small">
             <i class="fa fa-info-circle me-1"></i> Dokumen SPK dapat dicetak untuk acuan persiapan material &amp; produksi.
         </span>
-        <a href="<?= site_url('spk_material/print_pdf') . '?spk_no=' . rawurlencode((string) $spk['spk_no']) ?>" target="_blank" class="btn btn-secondary">
+        <a href="<?= site_url('spk_material/print_pdf') . '?spk_no=' . rawurlencode((string) $spk['spk_no']) . '&id=' . (int) $spk['id'] ?>" target="_blank" class="btn btn-secondary">
             <i class="fa fa-print me-1"></i> Print PDF
         </a>
     </div>

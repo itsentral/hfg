@@ -55,6 +55,7 @@ $ENABLE_MANAGE = has_permission('Unpack_Coil.Manage');
                     <th width="5%">No</th>
                     <th>Unpack No</th>
                     <th>Pack</th>
+                    <th>Kode Internal</th>
                     <th width="9%">Material Count</th>
                     <th width="9%">Coil Count (Roll)</th>
                     <th width="13%">Nett Weight Total</th>
@@ -94,8 +95,7 @@ $ENABLE_MANAGE = has_permission('Unpack_Coil.Manage');
                     data: 2
                 },
                 {
-                    data: 3,
-                    className: 'text-center'
+                    data: 3
                 },
                 {
                     data: 4,
@@ -103,11 +103,11 @@ $ENABLE_MANAGE = has_permission('Unpack_Coil.Manage');
                 },
                 {
                     data: 5,
-                    className: 'text-end'
+                    className: 'text-center'
                 },
                 {
                     data: 6,
-                    className: 'text-center'
+                    className: 'text-end'
                 },
                 {
                     data: 7,
@@ -115,6 +115,10 @@ $ENABLE_MANAGE = has_permission('Unpack_Coil.Manage');
                 },
                 {
                     data: 8,
+                    className: 'text-center'
+                },
+                {
+                    data: 9,
                     orderable: false,
                     className: 'text-center'
                 }

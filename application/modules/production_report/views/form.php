@@ -471,6 +471,7 @@
 
   <form id="prodForm" novalidate>
     <input type="hidden" name="spk_no" value="<?= htmlspecialchars((string) $spk['spk_no']); ?>">
+    <input type="hidden" name="id_spk" value="<?= (int) $spk['id'] ?>">
     <input type="hidden" name="id_tr_spk_detail" value="<?= !empty($spk['primary_spk_detail_id']) ? $spk['primary_spk_detail_id'] : ''; ?>">
     <input type="hidden" name="report_id" id="reportId" value="<?= !empty($draft['header']['id']) ? $draft['header']['id'] : ''; ?>">
 
@@ -2516,6 +2517,7 @@
     var payload = {
       report_id: $('#reportId').val(),
       spk_no: $('input[name="spk_no"]').val(),
+      id_spk: $('input[name="id_spk"]').val(),
       id_tr_spk_detail: $('input[name="id_tr_spk_detail"]').val(),
       tgl_produksi: $('#tglProduksi').val(),
       id_asset_machine: $('#id_asset_machine').val(),
