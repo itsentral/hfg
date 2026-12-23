@@ -213,6 +213,10 @@ $ENABLE_MANAGE = has_permission('Simulasi_Costing.Manage');
             responsive: true,
             pageLength: 10,
             lengthMenu: [10, 25, 50, 100],
+            search: {
+                smart: false,
+                regex: false
+            },
             columnDefs: [{
                     targets: 'no-sort',
                     orderable: false
