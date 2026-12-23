@@ -33,22 +33,25 @@ class StockTestDatabase
             'warehouse_history' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_summary INTEGER, id_material TEXT, nm_material TEXT, no_coil TEXT, id_gudang INTEGER, kd_gudang TEXT, id_gudang_dari INTEGER, kd_gudang_dari TEXT, id_gudang_ke INTEGER, kd_gudang_ke TEXT, qty_stock_awal NUMERIC, qty_stock_akhir NUMERIC, no_ipp TEXT, jumlah_mat NUMERIC, ket TEXT, harga_beli NUMERIC, total_harga NUMERIC, saldo_awal NUMERIC, saldo_akhir NUMERIC, harga_baru NUMERIC, harga_lama NUMERIC, update_by INTEGER, update_date TEXT',
             'warehouse_stock_per_day' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_material TEXT, nm_material TEXT, id_gudang INTEGER, kd_gudang TEXT, qty_stock NUMERIC, qty_booking NUMERIC, qty_free NUMERIC, harga_beli NUMERIC, total_nilai NUMERIC, hist_date TEXT, hist_by INTEGER',
             'warehouse_coil_per_day' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_material TEXT, nm_material TEXT, id_gudang INTEGER, kd_gudang TEXT, no_coil TEXT, kode_internal TEXT, id_pack INTEGER, parent_coil_id INTEGER, is_baby_coil INTEGER, gross_weight NUMERIC, net_weight NUMERIC, length NUMERIC, qty_roll INTEGER, harga_beli NUMERIC, total_nilai NUMERIC, status TEXT, hist_date TEXT, hist_by INTEGER',
-            'warehouse_coil_kartu_stok' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_coil INTEGER, no_trs TEXT, id_material TEXT, nm_material TEXT, no_coil TEXT, kode_internal TEXT, status TEXT, dari TEXT, ke TEXT, qty_trans NUMERIC, qty_awal NUMERIC, qty_akhir NUMERIC, production_report_id INTEGER, keterangan TEXT, created_by INTEGER, created_at TEXT',
+            'warehouse_coil_kartu_stok' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_coil INTEGER, no_trs TEXT, id_spk INTEGER, id_material TEXT, nm_material TEXT, no_coil TEXT, kode_internal TEXT, status TEXT, dari TEXT, ke TEXT, qty_trans NUMERIC, qty_awal NUMERIC, qty_akhir NUMERIC, production_report_id INTEGER, keterangan TEXT, created_by INTEGER, created_at TEXT',
             'warehouse_pack' => 'id INTEGER PRIMARY KEY, pack_code TEXT, id_gudang INTEGER, kd_gudang TEXT, status INTEGER',
             'fg_stock' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, produk_fg TEXT UNIQUE, nm_produk_fg TEXT, kategori_stok TEXT, sub_kategori TEXT, id_material TEXT, qty_stok NUMERIC, total_berat NUMERIC, total_nilai NUMERIC, costbook NUMERIC, berat_referensi NUMERIC, last_update TEXT',
             'fg_stock_ledger' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, production_report_id INTEGER, produk_fg TEXT, tgl_transaksi TEXT, no_referensi TEXT, spk_no TEXT, category_type TEXT, kategori_stok TEXT, sub_kategori TEXT, id_material TEXT, jenis_mutasi TEXT, qty_in NUMERIC, qty_out NUMERIC, berat_in NUMERIC, berat_out NUMERIC, qty_saldo NUMERIC, berat_saldo NUMERIC, costbook NUMERIC, total_nilai NUMERIC, saldo_nilai NUMERIC, keterangan TEXT, created_by INTEGER, created_at TEXT',
             'claim_material' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_baby_coil INTEGER, id_gudang_material_hold INTEGER, no_coil_packing_list TEXT, status_claim TEXT, production_report_id INTEGER',
             'tr_unpack_coil_baby' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_coil_baru INTEGER, net_weight_pl NUMERIC, gross_weight_pl NUMERIC, is_delete INTEGER DEFAULT 0',
             'production_reports' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, id_tr_spk_detail INTEGER, status_draft INTEGER, tgl_produksi TEXT, created_at TEXT',
-            'tr_spk_material_header' => 'spk_no TEXT PRIMARY KEY, status TEXT, created_at TEXT',
-            'tr_spk_material_detail' => 'id INTEGER PRIMARY KEY, spk_no TEXT',
-            'tr_spk_scan_log' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, spk_no TEXT, no_coil TEXT, scan_time TEXT, scan_user INTEGER, status_scan TEXT, keterangan TEXT',
+            'tr_spk_material_header' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, spk_no TEXT, status TEXT, created_at TEXT, is_delete INTEGER DEFAULT 0',
+            'tr_spk_material_detail' => 'id INTEGER PRIMARY KEY, spk_no TEXT, id_spk INTEGER, urut INTEGER, id_produk_fg TEXT, no_uniq_id TEXT, target_qty INTEGER',
+            'tr_spk_scan_log' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, spk_no TEXT, id_spk INTEGER, no_coil TEXT, scan_time TEXT, scan_user INTEGER, status_scan TEXT, keterangan TEXT',
             'production_report_materials' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, production_report_id INTEGER',
             'production_report_items' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, production_report_id INTEGER',
             'production_report_scraps' => 'id INTEGER PRIMARY KEY AUTOINCREMENT, production_report_id INTEGER',
             'rate_generals' => 'id INTEGER PRIMARY KEY, rate_consumables NUMERIC, rate_biaya_koordinasi NUMERIC, rate_scrap NUMERIC',
             'ms_jurnal_mapping' => 'id INTEGER PRIMARY KEY, menu TEXT, action TEXT, kode_master_jurnal TEXT',
             'product_lvl_4' => 'id INTEGER PRIMARY KEY, code_lv4 TEXT, nama TEXT, weight NUMERIC',
+            'ms_bom_header' => 'id INTEGER PRIMARY KEY, id_produk TEXT, is_delete INTEGER DEFAULT 0',
+            'ms_bom_detail' => 'id INTEGER PRIMARY KEY, id_bom INTEGER, no_uniq_id TEXT, id_material TEXT, is_delete INTEGER DEFAULT 0, berat_per_meter NUMERIC DEFAULT 0',
+            'new_inventory_4' => 'id INTEGER PRIMARY KEY, code_lv4 TEXT, thickness NUMERIC DEFAULT 0',
         ];
         foreach ($schemas as $table => $cols) $this->pdo->exec('CREATE TABLE ' . $table . ' (' . $cols . ')');
         foreach ([1 => 'PRO', 2 => 'SLI', 3 => 'PRT', 4 => 'WIP', 5 => 'HLD'] as $id => $code) {
@@ -65,7 +68,7 @@ class StockTestDatabase
         $stmt->execute($args);
         return new StockTestResult($stmt->columnCount() ? $stmt->fetchAll(PDO::FETCH_ASSOC) : []);
     }
-    public function where($key, $value) { $this->where[] = $key . ' = ?'; $this->params[] = $value; return $this; }
+    public function where($key, $value) { $this->where[] = (preg_match('/\s*(<>|!=|>=|<=|>|<)$/', (string) $key) ? $key . ' ?' : $key . ' = ?'); $this->params[] = $value; return $this; }
     public function or_where($key, $value) { $this->where[] = 'OR ' . $key . ' = ?'; $this->params[] = $value; return $this; }
     public function group_start() { $this->where[] = '('; return $this; }
     public function group_end() { $this->where[] = ')'; return $this; }

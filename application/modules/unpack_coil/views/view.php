@@ -8,7 +8,7 @@
     <div class="card-body">
         <div class="row mb-2">
             <div class="col-md-3"><strong>Unpack No</strong><br><?= htmlspecialchars((string) $header['unpack_no']) ?></div>
-            <div class="col-md-3"><strong>Pack</strong><br><span class="badge bg-primary"><?= htmlspecialchars((string) $header['pack_code']) ?></span></div>
+            <div class="col-md-3"><strong>Kode Internal / Pack</strong><br><?= htmlspecialchars((string) $header['pack_label']) ?></div>
             <div class="col-md-3"><strong>Unpack Date</strong><br><?= date('d/m/Y H:i', strtotime((string) $header['tgl_unpack'])) ?></div>
             <div class="col-md-3"><strong>Status</strong><br>
                 <span class="badge <?= $header['status'] == 'Confirmed' ? 'bg-success' : ($header['status'] == 'Cancelled' ? 'bg-danger' : 'bg-secondary') ?>">

@@ -124,10 +124,11 @@ class Request_list extends Admin_Controller
             // --- ACTION: Tombol Inline Langsung di Semua Tab ---
             $spk_esc = htmlspecialchars((string) $row['spk_no'], ENT_QUOTES, 'UTF-8');
             $spk_url = rawurlencode((string) $row['spk_no']);
+            $spk_id  = (int) ($row['id'] ?? 0);
             $actions = array();
-            $actions[] = '<a href="' . site_url('request_list/view_spk_coil') . '?spk_no=' . $spk_url . '" class="btn btn-sm btn-info text-white text-nowrap" title="View Detail">'
+            $actions[] = '<a href="' . site_url('request_list/view_spk_coil') . '?spk_no=' . $spk_url . '&id=' . $spk_id . '" class="btn btn-sm btn-info text-white text-nowrap" title="View Detail">'
                 . '<i class="fa fa-eye me-1"></i> View Detail</a>';
-            $actions[] = '<a href="' . site_url('spk_material/print_pdf') . '?spk_no=' . $spk_url . '" target="_blank" class="btn btn-sm btn-secondary text-nowrap" title="Print SPK">'
+            $actions[] = '<a href="' . site_url('spk_material/print_pdf') . '?spk_no=' . $spk_url . '&id=' . $spk_id . '" target="_blank" class="btn btn-sm btn-secondary text-nowrap" title="Print SPK">'
                 . '<i class="fa fa-print me-1"></i> Print SPK</a>';
 
             $aksi = '<div class="d-flex justify-content-center align-items-center gap-1 flex-wrap" style="min-width: 190px;">'
@@ -170,7 +171,8 @@ class Request_list extends Admin_Controller
             return;
         }
 
-        $detail = $this->Request_list_model->get_spk_detail_for_view($spk_no);
+        $id_spk = (int) $this->input->get('id');
+        $detail = $this->Request_list_model->get_spk_detail_for_view($spk_no, $id_spk ?: null);
 
         if (!$detail) {
             $this->session->set_flashdata('error', 'SPK ' . htmlspecialchars((string) $spk_no) . ' tidak ditemukan.');
@@ -180,7 +182,7 @@ class Request_list extends Admin_Controller
 
         $data['spk']               = $detail['spk'];
         $data['details']           = $detail['details'];
-        $data['scan_pack_history'] = $this->Request_list_model->get_spk_scan_pack_history($spk_no);
+        $data['scan_pack_history'] = $this->Request_list_model->get_spk_scan_pack_history($spk_no, (int) $detail['spk']['id']);
 
         $this->template->render('view_spk_coil', $data);
     }
@@ -191,6 +193,8 @@ class Request_list extends Admin_Controller
 
     public function create_spk_coil($spk_no = null)
     {
+        $spk_no = $this->input->get('spk_no') ?? rawurldecode((string) $spk_no);
+        $id_spk = (int) $this->input->get('id');
         $this->auth->restrict($this->managePermission);
 
         if (!$spk_no) {
@@ -199,7 +203,7 @@ class Request_list extends Admin_Controller
         }
 
         // Get SPK details
-        $spk_data = $this->Request_list_model->get_spk_with_details($spk_no);
+        $spk_data = $this->Request_list_model->get_spk_with_details($spk_no, $id_spk ?: null);
 
         if (!$spk_data) {
             $this->session->set_flashdata('error', 'SPK not found.');
@@ -213,7 +217,7 @@ class Request_list extends Admin_Controller
             redirect('request_list');
         }
 
-        $saved_spk_coils = $this->Request_list_model->get_saved_spk_coils_grouped($spk_no);
+        $saved_spk_coils = $this->Request_list_model->get_saved_spk_coils_grouped($spk_no, $id_spk ?: null);
 
         $data['spk_no']          = $spk_no;
         $data['header']          = $spk_data['header'];
@@ -229,13 +233,15 @@ class Request_list extends Admin_Controller
 
     public function get_saved_spk_coils($spk_no = null)
     {
+        $spk_no = $this->input->get('spk_no') ?? rawurldecode((string) $spk_no);
+        $id_spk = (int) $this->input->get('id');
         $this->auth->restrict($this->viewPermission);
 
-        if (!$spk_no) {
+        if (!$spk_no || !$this->Request_list_model->get_active_spk_header($spk_no, false, $id_spk ?: null)) {
             return $this->_json(array('status' => 0, 'message' => 'SPK No is required.'));
         }
 
-        $saved_spk_coils = $this->Request_list_model->get_saved_spk_coils_grouped($spk_no);
+        $saved_spk_coils = $this->Request_list_model->get_saved_spk_coils_grouped($spk_no, $id_spk ?: null);
 
         return $this->_json(array(
             'status' => 1,
@@ -358,7 +364,8 @@ class Request_list extends Admin_Controller
 
         $spk_no = $this->input->get('spk_no', TRUE);
 
-        if (empty($spk_no)) {
+        $id_spk = (int) $this->input->get('id');
+        if (empty($spk_no) || !$this->Request_list_model->get_active_spk_header($spk_no, false, $id_spk ?: null)) {
             return $this->_json(array('status' => 0, 'message' => 'Invalid SPK No.'));
         }
 
@@ -399,7 +406,8 @@ class Request_list extends Admin_Controller
         }
 
         $spk_no = $this->input->get('spk_no', TRUE);
-        if (empty($spk_no)) {
+        $id_spk = (int) $this->input->get('id');
+        if (empty($spk_no) || !$this->Request_list_model->get_active_spk_header($spk_no, false, $id_spk ?: null)) {
             return $this->_json(array('status' => 0, 'message' => 'Invalid SPK No.'));
         }
 
@@ -435,6 +443,7 @@ class Request_list extends Admin_Controller
         $this->auth->restrict($this->managePermission);
 
         $spk_no = $this->input->post('spk_no');
+        $id_spk = (int) $this->input->post('id_spk');
         $packs  = $this->input->post('packs'); // Array of { id_pack, pack_code, id_material, assigned_request_id }
 
         // Basic validation
@@ -446,8 +455,8 @@ class Request_list extends Admin_Controller
             return $this->_json(array('status' => 0, 'message' => 'At least 1 pack must be selected.'));
         }
 
-        // Validate SPK exists and status allows coil creation
-        $spk_data = $this->Request_list_model->get_spk_with_details($spk_no);
+        // Validate the exact SPK selected by the form.
+        $spk_data = $id_spk ? $this->Request_list_model->get_spk_with_details($spk_no, $id_spk) : null;
         if (!$spk_data) {
             return $this->_json(array('status' => 0, 'message' => 'SPK not found.'));
         }
@@ -514,20 +523,20 @@ class Request_list extends Admin_Controller
 
         // Lock the current SPK so an old form cannot create a request after a number change.
         $this->db->trans_begin();
-        $locked_spk = $this->db->query(
-            'SELECT status FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 FOR UPDATE', [$spk_no]
-        )->row_array();
+        $locked_spk = $this->Request_list_model->get_active_spk_header($spk_no, true, $id_spk);
         if (!$locked_spk || !in_array($locked_spk['status'], $valid_statuses, true)) {
             $this->db->trans_rollback();
             return $this->_json(['status' => 0, 'message' => 'SPK has changed or its status no longer allows a coil request. Reopen the form.']);
         }
+        $id_spk = (int) $locked_spk['id'];
 
         // Generate SPK Coil number
-        $spk_coil_no = $this->Request_list_model->generate_spk_coil_no($spk_no);
+        $spk_coil_no = $this->Request_list_model->generate_spk_coil_no($spk_no, $id_spk);
 
         // Insert request header
         $header_data = array(
             'spk_no'       => $spk_no,
+            'id_spk'       => $id_spk,
             'spk_coil_no'  => $spk_coil_no,
             'request_date' => $this->datetime,
             'status'       => 'Material On Load',
@@ -535,14 +544,19 @@ class Request_list extends Admin_Controller
             'created_at'   => $this->datetime,
         );
         $request_id = $this->Request_list_model->insert_request_header($header_data);
+        if (!$request_id) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'Failed to create SPK Coil.']);
+        }
 
         // Handle reassignment from old SPK Coils
         if (!empty($old_requests_to_check)) {
             foreach ($packs as $pack) {
-                if (!empty($pack['assigned_request_id'])) {
+                if (!empty($pack['assigned_request_id']) && $this->Request_list_model->get_mutable_request((int) $pack['assigned_request_id'], true)) {
                     // Remove all coils of this pack from old request
                     $this->db->where('request_id', (int) $pack['assigned_request_id']);
                     $this->db->where('pack_code', $pack['pack_code']);
+                    $this->db->where('scan_status', 0);
                     $this->db->delete('tr_warehouse_request_coil_detail');
                 }
             }
@@ -592,6 +606,7 @@ class Request_list extends Admin_Controller
             return $this->_json(array('status' => 0, 'message' => 'Failed to save SPK Coil. Please try again.'));
         }
 
+        write_log('Request List', 'Create SPK Coil', 'SPK Coil created: ' . $spk_coil_no, ['new' => array_merge($header_data, ['id' => $request_id, 'details' => $detail_records])], null, 1);
         return $this->_json(array(
             'status'      => 1,
             'message'     => 'SPK Coil created successfully.',
@@ -729,9 +744,16 @@ class Request_list extends Admin_Controller
             return $this->_json(array('status' => 0, 'message' => 'QR code and request ID are required.'));
         }
 
+        $this->db->trans_begin();
+        if (!$this->Request_list_model->get_mutable_request($request_id, true)) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'The SPK Coil is no longer active.']);
+        }
+
         $parts = explode('/', (string) $qr_string);
 
         if (count($parts ?? []) < 2 || trim((string) $parts[0]) === '' || trim((string) $parts[1]) === '') {
+            $this->db->trans_rollback();
             return $this->_json(array(
                 'status'  => 0,
                 'message' => 'Invalid code format'
@@ -744,6 +766,7 @@ class Request_list extends Admin_Controller
         $coil = $this->Request_list_model->find_coil_by_kode_internal($request_id, $kode_internal, $nm_gudang);
 
         if (!$coil) {
+            $this->db->trans_rollback();
             return $this->_json(array('status' => 0, 'message' => 'Coil not found in this SPK Coil'));
         }
 
@@ -751,8 +774,10 @@ class Request_list extends Admin_Controller
             // Bedakan pesan: coil WIP (auto-scan) vs coil yang sudah discan manual
             $is_wip = (isset($coil['id_gudang_sumber']) && $coil['id_gudang_sumber'] == 4);
             if ($is_wip) {
+                $this->db->trans_rollback();
                 return $this->_json(array('status' => 2, 'message' => 'This coil comes from WIP and does not need to be scanned.', 'detail_id' => $coil['id']));
             }
+            $this->db->trans_rollback();
             return $this->_json(array('status' => 2, 'message' => 'Coil has already been scanned.', 'detail_id' => $coil['id']));
         }
 
@@ -763,6 +788,12 @@ class Request_list extends Admin_Controller
         ));
 
         $all_scanned = $this->Request_list_model->all_coils_scanned($request_id);
+
+        if (!$this->db->trans_status()) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'Failed to update SPK Coil.']);
+        }
+        $this->db->trans_commit();
 
         return $this->_json(array(
             'status'      => 1,
@@ -787,6 +818,12 @@ class Request_list extends Admin_Controller
             return $this->_json(array('status' => 0, 'message' => 'Request ID and Pack Code are required.'));
         }
 
+        $this->db->trans_begin();
+        if (!$this->Request_list_model->get_mutable_request($request_id, true)) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'The SPK Coil is no longer active.']);
+        }
+
         // Delete coils with this pack_code from request
         $this->db->where('request_id', $request_id);
         $this->db->where('pack_code', $pack_code);
@@ -796,9 +833,15 @@ class Request_list extends Admin_Controller
         $remaining = $this->db->where('request_id', $request_id)->count_all_results('tr_warehouse_request_coil_detail');
         $spk_deleted = false;
         if ($remaining === 0) {
-            $this->db->delete('tr_warehouse_request_header', ['id' => $request_id]);
+            $this->db->where('id', $request_id)->update('tr_warehouse_request_header', ['status' => 'Cancelled']);
             $spk_deleted = true;
         }
+
+        if (!$this->db->trans_status()) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'Failed to update SPK Coil.']);
+        }
+        $this->db->trans_commit();
 
         return $this->_json(array(
             'status' => 1,
@@ -818,9 +861,16 @@ class Request_list extends Admin_Controller
             return $this->_json(array('status' => 0, 'message' => 'Request ID and packs are required.'));
         }
 
+        $this->db->trans_begin();
+        if (!$this->Request_list_model->get_mutable_request($request_id, true)) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'The SPK Coil is no longer active.']);
+        }
+
         // Validate request exists and not confirmed/scanned
         $header = $this->db->where('id', $request_id)->get('tr_warehouse_request_header')->row_array();
         if (!$header || in_array($header['status'], array('Material Confirmed', 'Confirmed'))) {
+            $this->db->trans_rollback();
             return $this->_json(array('status' => 0, 'message' => 'SPK Pack has already been confirmed and cannot be added to.'));
         }
 
@@ -833,10 +883,12 @@ class Request_list extends Admin_Controller
             if (!$id_pack) continue;
 
             // Remove from other unscanned SPK Packs if assigned
-            $this->db->where('pack_code', $pack_code);
-            $this->db->where('scan_status', 0);
-            $this->db->where('request_id !=', $request_id);
-            $this->db->delete('tr_warehouse_request_coil_detail');
+            $this->db->query("DELETE d FROM tr_warehouse_request_coil_detail d
+                JOIN tr_warehouse_request_header r ON r.id = d.request_id
+                JOIN tr_spk_material_header h ON h.id = r.id_spk
+                WHERE d.pack_code = ? AND d.scan_status = 0 AND d.request_id <> ?
+                  AND r.status IN ('Pending','Material On Load')
+                  AND h.is_delete = 0 AND h.status IN ('Material Requested','Material On Load')", [$pack_code, $request_id]);
 
             // Get coils in this pack
             $coils = $this->Request_list_model->get_coils_in_pack($id_pack, $id_material);
@@ -865,6 +917,12 @@ class Request_list extends Admin_Controller
             }
         }
 
+        if (!$this->db->trans_status()) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'Failed to update SPK Coil.']);
+        }
+        $this->db->trans_commit();
+
         return $this->_json(array('status' => 1, 'message' => $inserted . ' coils dari ' . count($packs ?? []) . ' packs added successfully.'));
     }
 
@@ -879,6 +937,12 @@ class Request_list extends Admin_Controller
             return $this->_json(array('status' => 0, 'message' => 'Pack code and request ID are required.'));
         }
 
+        $this->db->trans_begin();
+        if (!$this->Request_list_model->get_mutable_request($request_id, true)) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'The SPK Coil is no longer active.']);
+        }
+
         // Cari coils dengan pack_code ini di request tersebut
         $coils_in_pack = $this->db->get_where('tr_warehouse_request_coil_detail', [
             'request_id' => $request_id,
@@ -886,6 +950,7 @@ class Request_list extends Admin_Controller
         ])->result_array();
 
         if (empty($coils_in_pack)) {
+            $this->db->trans_rollback();
             return $this->_json(array('status' => 0, 'message' => 'Pack "' . $pack_code . '" not found in this SPK Coil.'));
         }
 
@@ -899,6 +964,7 @@ class Request_list extends Admin_Controller
         }
 
         if ($already_scanned) {
+            $this->db->trans_rollback();
             return $this->_json(array('status' => 2, 'message' => 'Pack "' . $pack_code . '" has already been scanned.'));
         }
 
@@ -913,6 +979,12 @@ class Request_list extends Admin_Controller
 
         $updated_count = $this->db->affected_rows();
         $all_scanned = $this->Request_list_model->all_coils_scanned($request_id);
+
+        if (!$this->db->trans_status()) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'Failed to update SPK Coil.']);
+        }
+        $this->db->trans_commit();
 
         return $this->_json(array(
             'status'       => 1,
@@ -937,7 +1009,7 @@ class Request_list extends Admin_Controller
             return $this->_json(array('status' => 0, 'message' => 'SPK Coil not found.'));
         }
 
-        if ($request['status'] != 'Material On Load') {
+        if ($request['status'] != 'Material On Load' || empty($request['id_spk'])) {
             return $this->_json(array('status' => 0, 'message' => 'SPK Coil cannot be confirmed because of its status: ' . $request['status']));
         }
 
@@ -950,20 +1022,31 @@ class Request_list extends Admin_Controller
         // #2: Mulai transaction dengan lock status untuk prevent double-confirm
         $this->db->trans_begin();
 
-        // Re-check status dengan FOR UPDATE lock
+        // Lock parent first, then request, in the same order as cancellation.
+        $parent = $this->Request_list_model->get_active_spk_header($request['spk_no'], true, (int) $request['id_spk']);
+        if (!$parent) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'The parent SPK is no longer active.']);
+        }
         $locked_request = $this->Request_list_model->get_request_by_id_locked($request_id);
-        if (!$locked_request || $locked_request['status'] != 'Material On Load') {
+        if (!$locked_request || $locked_request['status'] != 'Material On Load' || (int)$locked_request['id_spk'] !== (int)$parent['id']) {
             $this->db->trans_rollback();
             return $this->_json(array('status' => 0, 'message' => 'SPK Coil has already been confirmed by another user.'));
         }
 
+        if (!$this->Request_list_model->all_coils_scanned($request_id)) {
+            $this->db->trans_rollback();
+            return $this->_json(['status' => 0, 'message' => 'All coils must be scanned first.']);
+        }
+        $coil_details = $this->Request_list_model->get_coil_details($request_id);
         foreach ($coil_details as $coil) {
             // Transfer fisik dan saldo PRO -> PRT berada dalam transaksi yang sama.
             $this->Request_list_model->reduce_coil_stock(
                 $coil['id_coil'],
                 $locked_request['spk_coil_no'],
                 $this->id_user,
-                $locked_request['spk_no']
+                $locked_request['spk_no'],
+                (int) $locked_request['id_spk']
             );
         }
 
@@ -1012,10 +1095,8 @@ class Request_list extends Admin_Controller
         $this->db->trans_begin();
 
         // Lock SPK header row untuk prevent concurrent close
-        $spk_header = $this->db->query(
-            "SELECT status FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 LIMIT 1 FOR UPDATE",
-            array($spk_no)
-        )->row_array();
+        $id_spk = (int) $this->input->post('id_spk');
+        $spk_header = $id_spk ? $this->Request_list_model->get_active_spk_header($spk_no, true, $id_spk) : null;
 
         if (!$spk_header) {
             $this->db->trans_rollback();
@@ -1048,6 +1129,7 @@ class Request_list extends Admin_Controller
 
         $this->db->trans_commit();
 
+        write_log('Request List', 'Edit', 'SPK closed: ' . $spk_no, ['old' => $spk_header, 'new' => array_merge($spk_header, ['status' => 'Material Confirmed'])], null, 1);
         return $this->_json(array('status' => 1, 'message' => 'SPK closed successfully. Status: Material Confirmed.'));
     }
 
@@ -1092,7 +1174,9 @@ class Request_list extends Admin_Controller
         $pack_code = trim((string) $this->input->post('pack_code', TRUE));
         $spk_no    = trim((string) $this->input->post('spk_no'));
 
-        $res = $this->Request_list_model->confirm_scan_pack_to_prt($pack_code, $spk_no, $this->id_user);
+        $id_spk = (int) $this->input->post('id_spk');
+        if (!$id_spk) return $this->_json(['status' => 0, 'message' => 'Scan again and select the SPK.']);
+        $res = $this->Request_list_model->confirm_scan_pack_to_prt($pack_code, $spk_no, $this->id_user, $id_spk);
 
         if (empty($res['status'])) {
             write_log('Request List', 'Scan Pack', 'Konfirmasi Scan Pack gagal (' . $pack_code . ' -> ' . $spk_no . '): ' . $res['message'], array(

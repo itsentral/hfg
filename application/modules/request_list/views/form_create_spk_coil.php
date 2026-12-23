@@ -197,7 +197,8 @@
 
 <script>
 const BASE_URL = siteurl + active_controller;
-const SPK_NO = '<?= addslashes((string) $spk_no) ?>';
+const SPK_NO = <?= json_encode((string) $spk_no, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+const SPK_ID = <?= (int) $header['id'] ?>;
 
 $(document).ready(function() {
 
@@ -314,7 +315,7 @@ $(document).ready(function() {
             var btn = $('#btnSaveSpkCoil');
             btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin me-1"></i> Menyimpan...');
 
-            $.post(BASE_URL + '/save_spk_coil', { spk_no: SPK_NO, packs: selectedPacks }, function(res) {
+            $.post(BASE_URL + '/save_spk_coil', { spk_no: SPK_NO, id_spk: SPK_ID, packs: selectedPacks }, function(res) {
                 btn.prop('disabled', false).html('<i class="fa fa-save"></i> Save & Create SPK Pack');
                 if (res.status == 1) {
                     Swal.fire({ icon: 'success', title: 'Success', text: res.message, timer: 1500, showConfirmButton: false });
@@ -402,7 +403,7 @@ $(document).ready(function() {
         }
 
         materialIds.forEach(function(idMat) {
-            $.get(BASE_URL + '/get_available_packs/' + idMat + '?spk_no=' + SPK_NO, function(res) {
+            $.get(BASE_URL + '/get_available_packs/' + idMat + '?spk_no=' + encodeURIComponent(SPK_NO) + '&id=' + SPK_ID, function(res) {
                 loadCount++;
                 if (res.status == 1 && res.data) {
                     res.data.forEach(function(p) {
@@ -580,7 +581,7 @@ function loadPackData(idMaterial) {
     tbodyWip.html('<tr><td colspan="8" class="text-center py-2"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
     tbodyPro.html('<tr><td colspan="8" class="text-center py-2"><i class="fa fa-spinner fa-spin"></i> Loading...</td></tr>');
 
-    $.get(BASE_URL + '/get_available_packs/' + idMaterial + '?spk_no=' + SPK_NO, function(res) {
+    $.get(BASE_URL + '/get_available_packs/' + idMaterial + '?spk_no=' + encodeURIComponent(SPK_NO) + '&id=' + SPK_ID, function(res) {
         if (res.status != 1 || !res.data || res.data.length === 0) {
             tbodyWip.html('<tr><td colspan="8" class="text-center text-muted py-2">No WIP packs available.</td></tr>');
             tbodyPro.html('<tr><td colspan="8" class="text-center text-muted py-2">No Production packs available.</td></tr>');
@@ -634,7 +635,7 @@ function loadPackData(idMaterial) {
 }
 
 function loadSavedSpkCoils() {
-    $.get(BASE_URL + '/get_saved_spk_coils/' + SPK_NO, function(res) {
+    $.get(BASE_URL + '/get_saved_spk_coils?spk_no=' + encodeURIComponent(SPK_NO) + '&id=' + SPK_ID, function(res) {
         if (res.status != 1 || !res.data || res.data.length === 0) {
             $('#container-saved').html('<div class="text-center text-muted py-3">No SPK Pack yet.</div>');
             $('#saved-count').text('0 SPK Pack');

@@ -639,7 +639,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             $.each(spkList || [], function(_, s) {
                 var prodText = s.produk_summary ? ' - ' + s.produk_summary : '';
                 var label = s.spk_no + ' (' + s.status + ' | ' + s.tgl_spk + ')' + prodText;
-                optsHtml += '<option value="' + escAttr(s.spk_no) + '">' + escHtml(label) + '</option>';
+                optsHtml += '<option value="' + escAttr(s.id) + '" data-spk="' + escAttr(s.spk_no) + '">' + escHtml(label) + '</option>';
             });
             $select.html(optsHtml);
 
@@ -655,13 +655,14 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
 
         $('#btn-confirm-scan-pack').on('click', function() {
             unlockAudioPlayback();
-            var spkNo = ($('#select-spk-scan').val() || '').trim();
+            var spkId = ($('#select-spk-scan').val() || '').trim();
+            var spkNo = $('#select-spk-scan option:selected').attr('data-spk');
             if (!scannedPackCode) {
                 playAppSound('scan_error');
                 Swal.fire('Error', 'Pack data not found, please scan again.', 'error');
                 return;
             }
-            if (!spkNo) {
+            if (!spkId || !spkNo) {
                 playAppSound('scan_error');
                 Swal.fire('Attention', 'Please select the SPK No. first.', 'warning');
                 return;
@@ -675,7 +676,8 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 type: 'POST',
                 data: {
                     pack_code: scannedPackCode,
-                    spk_no: spkNo
+                    spk_no: spkNo,
+                    id_spk: spkId
                 },
                 dataType: 'json',
                 success: function(res) {

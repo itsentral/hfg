@@ -20,7 +20,7 @@ function scan_fixture($db = null)
     $m->db = $db ?: new StockTestDatabase(); $m->load = new StockTestLoader();
     $GLOBALS['stock_test_ci'] = $m;
     $m->db->insert('tr_spk_material_header', ['spk_no' => 'SPK-1', 'status' => 'Released', 'created_at' => '2026-01-01']);
-    $m->db->insert('tr_spk_material_detail', ['id' => 1, 'spk_no' => 'SPK-1']);
+    $m->db->insert('tr_spk_material_detail', ['id' => 1, 'spk_no' => 'SPK-1', 'id_spk' => 1]);
     $m->db->insert('warehouse_pack', ['id' => 1, 'pack_code' => 'PACK-1', 'id_gudang' => 1, 'kd_gudang' => 'PRO', 'status' => 1]);
     foreach ([1,2] as $id) {
         $c = coil($id, 1, 'PRO'); $c['status_proses'] = 'in_warehouse'; $c['id_pack'] = 1;
@@ -267,6 +267,66 @@ $flow_tests['report source ID and displayed coil code cannot refer to different 
     $id=$m->save_production_report(['status_draft'=>1],[$row],[],[],[],null,7);
     verify($id===false && strpos($m->get_stock_out_error(),'do not match')!==false,'Mismatched identity accepted');
     verify($m->db->tables===$before,'Mismatched identity changed data');
+};
+$flow_tests['reused SPK rejects stale pack scan without moving material'] = function () {
+    $m = scan_fixture();
+    $m->db->where('id', 1)->update('tr_spk_material_header', ['status' => 'Cancelled']);
+    $m->db->insert('tr_spk_material_header', ['id' => 2, 'spk_no' => 'SPK-1', 'status' => 'Released']);
+    $before = $m->db->tables;
+    $result = $m->confirm_scan_pack_to_prt('PACK-1', 'SPK-1', 7, 1);
+    verify(!$result['status'] && $m->db->tables === $before, 'Stale scan changed stock');
+    $result = $m->confirm_scan_pack_to_prt('PACK-1', 'SPK-1', 7, 2);
+    verify($result['status'], 'New SPK scan failed');
+    foreach ($m->db->rows('warehouse_coil_kartu_stok') as $card) {
+        verify((int) $card['id_spk'] === 2, 'Scan was attributed to the old SPK');
+    }
+};
+$flow_tests['reused SPK cannot take over an old draft or save a different parent'] = function () {
+    $m = model([], []);
+    $db = $m->db;
+    $db->insert('tr_spk_material_header', ['id' => 1, 'spk_no' => 'REUSE', 'status' => 'Cancelled']);
+    $db->insert('tr_spk_material_header', ['id' => 2, 'spk_no' => 'REUSE', 'status' => 'Released']);
+    $db->insert('tr_spk_material_detail', ['id' => 10, 'id_spk' => 1, 'spk_no' => 'REUSE']);
+    $db->insert('tr_spk_material_detail', ['id' => 20, 'id_spk' => 2, 'spk_no' => 'REUSE']);
+    $db->insert('production_reports', ['id' => 99, 'id_tr_spk_detail' => 10, 'status_draft' => 1]);
+    $before = $db->tables;
+    $header = ['status_draft' => 1, 'id_tr_spk_detail' => 20, 'no_spk' => 'REUSE'];
+    verify($m->save_production_report($header, [], [], [], [], 99, 7, null, 2) === false, 'Old draft reassigned');
+    verify($m->save_production_report($header, [], [], [], [], null, 7, null, 1) === false, 'Mismatching parent accepted');
+    verify($db->tables === $before, 'Rejected report changed data');
+};
+$flow_tests['final report on reused SPK writes every card with new parent ID'] = function () {
+    $fixture = model([coil(1,3,'PRT')], [stock(1,3,'PRT')]);
+    $m = new StockFlowReportModel(); $m->db = $fixture->db; $m->load = $fixture->load; $GLOBALS['stock_test_ci'] = $m;
+    $db = $m->db;
+    $db->insert('tr_spk_material_header', ['id' => 1, 'spk_no' => 'REUSE', 'status' => 'Cancelled']);
+    $db->insert('tr_spk_material_header', ['id' => 2, 'spk_no' => 'REUSE', 'status' => 'Released']);
+    $db->insert('tr_spk_material_detail', ['id' => 10, 'id_spk' => 1, 'spk_no' => 'REUSE']);
+    $db->insert('tr_spk_material_detail', ['id' => 20, 'id_spk' => 2, 'spk_no' => 'REUSE']);
+    $header = ['status_draft' => 0, 'id_tr_spk_detail' => 20, 'no_spk' => 'REUSE', 'tgl_produksi' => '2026-11-20'];
+    $items = [['source_material_coil' => 'COIL-1', 'product_lvl_4_id' => 1, 'qty' => 1, 'berat_per_pcs' => 9, 'berat_total' => 9, 'category_type' => 'kw_1']];
+    $id = $m->save_production_report($header, [material(1)], $items, [['scrap_type' => 'sisa_coil', 'target_coil_code' => 'COIL-1', 'berat_total' => 1]], [], null, 7, null, 2);
+    verify($id === 1, 'Final report failed: ' . $m->get_stock_out_error());
+    $cards = $db->rows('warehouse_coil_kartu_stok');
+    verify(count($cards) === 3, 'Missing production cards');
+    foreach ($cards as $card) {
+        verify((int) $card['id_spk'] === 2 && (int) $card['production_report_id'] === 1, 'Production card lost parent identity');
+    }
+};
+$flow_tests['request scan history excludes production report opening cards'] = function () {
+    $m = scan_fixture();
+    $db = $m->db;
+    $db->insert('warehouse_coil_kartu_stok', ['id_coil'=>1,'id_spk'=>1,'no_trs'=>'SPK-1','status'=>'in','ke'=>'prod. 2','qty_trans'=>10]);
+    $db->insert('warehouse_coil_kartu_stok', ['id_coil'=>2,'id_spk'=>1,'no_trs'=>'SPK-1','status'=>'in','ke'=>'prod. 2','qty_trans'=>10,'production_report_id'=>99]);
+    $history = $m->get_spk_scan_pack_history('SPK-1', 1);
+    verify(count($history) === 1 && (float)$history[0]['qty_trans'] === 10.0, 'Production opening was counted as a pack scan');
+};
+$flow_tests['JV016 rounded scrap portions preserve the rounded total'] = function () {
+    $m = model([], []);
+    $header = ['persediaan_waste'=>35370.33, 'biaya_scrap_60'=>53055.49];
+    $round = new ReflectionMethod(Production_report_model::class, '_round_jurnal_fields');
+    $round->invokeArgs($m, [&$header]);
+    verify($header['persediaan_waste'] === 35370.0 && $header['biaya_scrap_60'] === 53056.0, 'Scrap rupiah split did not conserve rounded value');
 };
 foreach ($flow_tests as $name=>$test) { $test(); echo 'PASS ' . $name . PHP_EOL; }
 echo count($flow_tests) . ' additional SQLite memory flow scenarios passed; no MySQL/configuration loaded.' . PHP_EOL;

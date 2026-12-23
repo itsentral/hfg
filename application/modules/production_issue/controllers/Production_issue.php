@@ -163,7 +163,7 @@ class Production_issue extends Admin_Controller
         $logs = $this->db->select('l.no_coil, l.spk_no, l.status_scan, l.keterangan,
                 DATE_FORMAT(l.scan_time, "%H:%i:%s") AS scan_time')
             ->from('tr_spk_scan_log l')
-            ->where('l.spk_no', $spk_no)
+            ->where('l.spk_no', $spk_no)->where('l.id_spk', null)
             ->where('DATE(l.scan_time)', $today)
             ->order_by('l.scan_time', 'DESC')
             ->get()->result();

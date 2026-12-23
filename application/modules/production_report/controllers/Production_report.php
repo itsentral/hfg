@@ -85,7 +85,8 @@ class Production_report extends Admin_Controller
             return;
         }
 
-        $spk_header = $this->pr_model->get_spk_header($spk_no);
+        $id_spk = (int) $this->input->get('id');
+        $spk_header = $this->pr_model->get_spk_header($spk_no, false, $id_spk ?: null);
         if (!$spk_header) {
             $this->session->set_flashdata('alert_data', [
                 'type' => 'danger',
@@ -104,14 +105,14 @@ class Production_report extends Admin_Controller
             return;
         }
 
-        $spk_products = $this->pr_model->get_spk_products($spk_no);
+        $spk_products = $this->pr_model->get_spk_products($spk_no, (int) $spk_header['id']);
         $machines = $this->pr_model->get_machines();
         $helpers = $this->pr_model->get_employees('Helper');
         $setters = $this->pr_model->get_employees('Setter');
         $all_products = $this->pr_model->get_all_products();
 
-        $draft_data = $this->pr_model->get_draft_by_spk($spk_no);
-        $costing_check = $this->pr_model->check_costing_availability_for_spk($spk_no);
+        $draft_data = $this->pr_model->get_draft_by_spk($spk_no, (int) $spk_header['id']);
+        $costing_check = $this->pr_model->check_costing_availability_for_spk($spk_no, (int) $spk_header['id']);
 
         $data = [
             'spk' => $spk_header,
@@ -216,7 +217,8 @@ class Production_report extends Admin_Controller
             exit;
         }
 
-        $spk_header = $this->pr_model->get_spk_header($payload['spk_no']);
+        $id_spk = (int) ($payload['id_spk'] ?? 0);
+        $spk_header = $id_spk ? $this->pr_model->get_spk_header($payload['spk_no'], false, $id_spk) : null;
         if (!$spk_header) {
             echo json_encode(['status' => 0, 'message' => 'Invalid SPK']);
             exit;
@@ -230,7 +232,11 @@ class Production_report extends Admin_Controller
             exit;
         }
 
-        $id_tr_spk_detail = !empty($payload['id_tr_spk_detail']) ? $payload['id_tr_spk_detail'] : $spk_header['primary_spk_detail_id'];
+        $id_tr_spk_detail = (int) ($payload['id_tr_spk_detail'] ?? 0);
+        if (!$id_tr_spk_detail || !$this->db->get_where('tr_spk_material_detail', ['id' => $id_tr_spk_detail, 'id_spk' => $id_spk])->row_array()) {
+            echo json_encode(['status' => 0, 'message' => 'Invalid SPK product reference. Reopen the report.']);
+            return;
+        }
 
         $header_data = [
             'id_tr_spk_detail'                  => $id_tr_spk_detail,
@@ -397,7 +403,7 @@ class Production_report extends Admin_Controller
                 $journal_audit = $this->_sync_jurnal_production_report($saved, $payload['spk_no']);
             }
         };
-        $report_id = $this->pr_model->save_production_report($header_data, $materials, $items, $scraps, $claims, $existing_report_id, $user_id, $journal_writer);
+        $report_id = $this->pr_model->save_production_report($header_data, $materials, $items, $scraps, $claims, $existing_report_id, $user_id, $journal_writer, $id_spk);
 
         if ($report_id) {
             // Audit Log write_log (AGENTS.md)
@@ -543,7 +549,7 @@ class Production_report extends Admin_Controller
             'journal_selisih_audit' => -1 * (float)($report['selisih_weight_value'] ?? 0),
         ]);
         $this->load->model('gl_interface/Gl_interface_model');
-        $id_gl = $this->Gl_interface_model->generate_jurnal_dari_template($mapping->kode_master_jurnal, $data_source);
+        $id_gl = $this->Gl_interface_model->mapped_journal(self::JURNAL_MAPPING_MENU, self::JURNAL_MAPPING_ACTION, $data_source);
         if ($id_gl === false) {
             throw new Exception("Failed to generate journal from template '" . $mapping->kode_master_jurnal . "' untuk Laporan Produksi.");
         }

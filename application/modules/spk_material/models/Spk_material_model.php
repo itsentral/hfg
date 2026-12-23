@@ -77,7 +77,10 @@ class Spk_material_model extends BF_Model
      */
     public function insert_spk_header($data)
     {
-        return $this->db->insert('tr_spk_material_header', $data);
+        if (!$this->db->insert('tr_spk_material_header', $data)) {
+            return false;
+        }
+        return (int) $this->db->insert_id();
     }
 
     /**
@@ -98,87 +101,88 @@ class Spk_material_model extends BF_Model
      * @param array  $data   Kolom yang akan diupdate
      * @return bool Update result
      */
-    public function update_spk_header($spk_no, $data)
+    public function update_spk_header($id, $data)
     {
-        $this->db->where('spk_no', $spk_no)->where('is_delete', 0);
+        $this->db->where('id', (int) $id);
         return $this->db->update('tr_spk_material_header', $data);
     }
 
     /**
-     * Rename an unreleased SPK inside the caller's transaction.
-     * The original number remains reserved as a soft-deleted header.
+     * Ubah nomor SPK pada header yang sama (id tetap).
+     * Nilai spk_no yang didenormalisasi di tabel anak ikut diperbarui hanya
+     * untuk instance ini (berdasarkan id_spk).
      */
     public function rename_spk_number(array $old_header, $new_number, array $header_update, array &$reference_changes)
     {
-        $old_number = $old_header['spk_no'];
-        $new_header = array_merge($old_header, $header_update, ['spk_no' => $new_number, 'is_delete' => 0]);
-        if (!$this->insert_spk_header($new_header)) return false;
+        $id_spk     = (int) ($old_header['id'] ?? 0);
+        $old_number = (string) ($old_header['spk_no'] ?? '');
+
+        if ($id_spk <= 0) {
+            return false;
+        }
+
+        $header_update['spk_no'] = $new_number;
+        if (!$this->update_spk_header($id_spk, $header_update)) {
+            return false;
+        }
 
         $references = [
-            'tr_spk_material_detail' => 'spk_no',
-            'tr_warehouse_request_header' => 'spk_no',
-            'tr_spk_scan_log' => 'spk_no',
+            'tr_spk_material_detail'      => 'id_spk',
+            'tr_warehouse_request_header' => 'id_spk',
+            'tr_spk_scan_log'             => 'id_spk',
         ];
-        foreach ($references as $table => $field) {
-            if (!$this->db->table_exists($table)) continue;
-            if (!$this->db->where($field, $old_number)->update($table, [$field => $new_number])) return false;
+        foreach ($references as $table => $instance_field) {
+            if (!$this->db->table_exists($table) || !$this->db->field_exists('spk_no', $table)) {
+                continue;
+            }
+            $this->db->where($instance_field, $id_spk)->update($table, ['spk_no' => $new_number]);
             $count = $this->db->affected_rows();
             if ($count > 0) {
                 $reference_changes[$table . ' - ' . $count . ' reference(s)'] = ['old' => $old_number, 'new' => $new_number];
             }
         }
 
-        // The material usage card is read by Request List using the parent SPK number.
-        if ($this->db->table_exists('warehouse_coil_kartu_stok')) {
-            $this->db->group_start()->where('no_trs', $old_number);
-            // Older scan code truncated manually typed SPK numbers at the first slash.
-            $legacy_parent = explode('/', $old_number, 2)[0];
-            if ($legacy_parent !== $old_number) {
-                $this->db->or_group_start()->where('no_trs', $legacy_parent)
-                    ->group_start()->where('keterangan', 'Scan Pack PRO -> PRT (' . $old_number . ')')
-                    ->or_like('keterangan', 'Scan Pack PRO -> PRT (' . $old_number . '/TRS-', 'after')
-                    ->group_end()->group_end();
-            }
-            $this->db->group_end()->where('status', 'in')->where('ke', 'prod. 2');
-            if (!$this->db->update('warehouse_coil_kartu_stok', ['no_trs' => $new_number])) return false;
+        if ($this->db->table_exists('warehouse_coil_kartu_stok') && $this->db->field_exists('id_spk', 'warehouse_coil_kartu_stok')) {
+            $this->db->where('id_spk', $id_spk)->update('warehouse_coil_kartu_stok', ['no_trs' => $new_number]);
             $count = $this->db->affected_rows();
             if ($count > 0) {
                 $reference_changes['Material Usage Card - ' . $count . ' reference(s)'] = ['old' => $old_number, 'new' => $new_number];
             }
         }
 
-        // Draft production reports, if any, retain their detail ID and follow the new number.
+        // Draft production reports retain their detail ID and follow the new number.
         if ($this->db->table_exists('production_reports')) {
             if (!$this->db->query("UPDATE production_reports pr
                 JOIN tr_spk_material_detail d ON d.id = pr.id_tr_spk_detail
                 SET pr.no_spk = ?
-                WHERE d.spk_no = ? AND pr.status_draft <> 0", [$new_number, $new_number])) return false;
+                WHERE d.id_spk = ? AND pr.status_draft <> 0", [$new_number, $id_spk])) {
+                return false;
+            }
             $count = $this->db->affected_rows();
             if ($count > 0) {
                 $reference_changes['Production Report - ' . $count . ' reference(s)'] = ['old' => $old_number, 'new' => $new_number];
             }
         }
 
-        return $this->update_spk_header($old_number, [
-            'is_delete' => 1,
-            'updated_by' => $header_update['updated_by'],
-            'updated_at' => $header_update['updated_at'],
-        ]);
+        return true;
     }
 
     /**
      * Update existing products by detail ID, insert new products, and delete removed rows.
      * This retains references to detail IDs during an SPK number correction.
      */
-    public function sync_spk_details($spk_no, array $old_details, array $details)
+    public function sync_spk_details($id_spk, $spk_no, array $old_details, array $details)
     {
+        $id_spk = (int) $id_spk;
         $old_by_product = array_column($old_details, null, 'id_produk_fg');
         $retained_ids = [];
         foreach ($details as $detail) {
+            $detail['id_spk'] = $id_spk;
+            $detail['spk_no'] = $spk_no;
             $old = $old_by_product[$detail['id_produk_fg']] ?? null;
             if ($old) {
                 $retained_ids[] = $old['id'];
-                if (!$this->db->where('id', $old['id'])->where('spk_no', $spk_no)
+                if (!$this->db->where('id', $old['id'])->where('id_spk', $id_spk)
                     ->update('tr_spk_material_detail', $detail)) return false;
             } elseif (!$this->db->insert('tr_spk_material_detail', $detail)) {
                 return false;
@@ -186,7 +190,7 @@ class Spk_material_model extends BF_Model
         }
         $removed_ids = array_values(array_diff(array_column($old_details, 'id'), $retained_ids));
         if ($removed_ids) {
-            if (!$this->db->where('spk_no', $spk_no)->where_in('id', $removed_ids)
+            if (!$this->db->where('id_spk', $id_spk)->where_in('id', $removed_ids)
                 ->delete('tr_spk_material_detail')) return false;
         }
         return true;
@@ -210,7 +214,9 @@ class Spk_material_model extends BF_Model
      */
     public function delete_spk_details($spk_no)
     {
-        $this->db->where('spk_no', $spk_no);
+        $spk = $this->get_spk($spk_no);
+        if (!$spk) return false;
+        $this->db->where('id_spk', (int) $spk['id']);
         return $this->db->delete('tr_spk_material_detail');
     }
 
@@ -222,13 +228,38 @@ class Spk_material_model extends BF_Model
      */
     public function get_spk($spk_no)
     {
-        return $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->get('tr_spk_material_header')->row_array();
+        return $this->_active_spk_query()
+            ->where('spk_no', $spk_no)
+            ->get('tr_spk_material_header')
+            ->row_array();
     }
 
-    /** Nomor SPK tetap terpakai walaupun dokumen dibatalkan atau dihapus. */
-    public function spk_number_exists($spk_no)
+    public function get_spk_by_id($id)
     {
+        return $this->db->where('id', (int) $id)
+            ->where('is_delete', 0)
+            ->get('tr_spk_material_header')
+            ->row_array();
+    }
+
+    /**
+     * Nomor hanya dianggap terpakai bila masih ada SPK aktif.
+     * Nomor SPK Cancelled/soft-deleted boleh dipakai ulang.
+     */
+    public function spk_number_exists($spk_no, $exclude_id = null)
+    {
+        $this->_active_spk_query();
+        if ($exclude_id !== null) {
+            $this->db->where('id <>', (int) $exclude_id);
+        }
         return $this->db->where('spk_no', $spk_no)->count_all_results('tr_spk_material_header') > 0;
+    }
+
+    private function _active_spk_query()
+    {
+        return $this->db
+            ->where('is_delete', 0)
+            ->where('status <>', 'Cancelled');
     }
 
     /**
@@ -238,16 +269,22 @@ class Spk_material_model extends BF_Model
      * @param string $spk_no Nomor SPK
      * @return array|null
      */
-    public function get_spk_for_view($spk_no)
+    public function get_spk_for_view($spk_no, $id = null)
     {
-        return $this->db
+        $this->db
             ->select('h.*, COALESCE(u.nm_lengkap, u.username, h.created_by) AS created_by_name')
             ->from('tr_spk_material_header h')
-            ->join('users u', 'u.id_user = h.created_by', 'left')
-            ->where('h.spk_no', $spk_no)
-            ->where('h.is_delete', 0)
-            ->get()
-            ->row_array();
+            ->join('users u', 'u.id_user = h.created_by', 'left');
+
+        if ($id !== null) {
+            $this->db->where('h.id', (int) $id);
+        } else {
+            $this->db->where('h.spk_no', $spk_no)
+                ->where('h.is_delete', 0)
+                ->where('h.status <>', 'Cancelled');
+        }
+
+        return $this->db->get()->row_array();
     }
 
     /**
@@ -256,8 +293,16 @@ class Spk_material_model extends BF_Model
      * @param string $spk_no Nomor SPK
      * @return array Array of detail rows
      */
-    public function get_spk_details($spk_no)
+    public function get_spk_details($spk_no, $id_spk = null)
     {
+        if ($id_spk === null) {
+            $header = $this->get_spk($spk_no);
+            if (!$header) {
+                return [];
+            }
+            $id_spk = (int) $header['id'];
+        }
+
         $sql = "
             SELECT 
                 d.*,
@@ -267,11 +312,11 @@ class Spk_material_model extends BF_Model
             LEFT JOIN ms_bom_header bh ON bh.id_produk = d.id_produk_fg AND bh.is_delete = 0
             LEFT JOIN ms_bom_detail bd ON bd.id_bom = bh.id AND (bd.no_uniq_id = d.no_uniq_id OR d.no_uniq_id IS NULL) AND bd.is_delete = 0
             LEFT JOIN new_inventory_4 m ON (m.code_lv4 = bd.id_material OR m.id = bd.id_material)
-            WHERE d.spk_no = ?
+            WHERE d.id_spk = ?
             GROUP BY d.id
             ORDER BY d.urut ASC
         ";
-        return $this->db->query($sql, [$spk_no])->result_array();
+        return $this->db->query($sql, [(int) $id_spk])->result_array();
     }
 
     // ---------------------------------------------------------------
@@ -463,21 +508,45 @@ class Spk_material_model extends BF_Model
      * @param array  $data   Array berisi status, updated_by, updated_at
      * @return bool Update result
      */
-    public function update_spk_status($spk_no, $data)
+    public function update_spk_status($spk_no, $data, $id_spk = null, $expected_status = null)
     {
-        $this->db->where('spk_no', $spk_no)->where('is_delete', 0);
-        return $this->db->update('tr_spk_material_header', $data);
+        $this->db->trans_begin();
+        $spk = $this->db->query("SELECT * FROM tr_spk_material_header WHERE spk_no = ? AND (id = ? OR ? IS NULL) AND is_delete = 0 AND status <> 'Cancelled' FOR UPDATE", [$spk_no, $id_spk, $id_spk])->row_array();
+        if (!$spk || ($expected_status !== null && $spk['status'] !== $expected_status)) {
+            $this->db->trans_rollback();
+            return false;
+        }
+
+        $updated = $this->update_spk_header((int) $spk['id'], $data);
+
+        // SPK Coil milik SPK yang dibatalkan tidak boleh menahan coil/pack.
+        if ($updated && ($data['status'] ?? '') === 'Cancelled' && $this->db->table_exists('tr_warehouse_request_header')) {
+            $updated = $this->db->where('id_spk', (int) $spk['id'])
+                ->where_in('status', ['Pending', 'Material On Load'])
+                ->update('tr_warehouse_request_header', ['status' => 'Cancelled']);
+        }
+
+        if (!$updated || !$this->db->trans_status()) {
+            $this->db->trans_rollback();
+            return false;
+        }
+        $this->db->trans_commit();
+        return true;
     }
 
     /**
-     * Get current status SPK
+     * Get current status SPK aktif
      *
      * @param string $spk_no Nomor SPK
      * @return string|null Status SPK atau null jika tidak ditemukan
      */
     public function get_spk_status($spk_no)
     {
-        $row = $this->db->select('status')->where('spk_no', $spk_no)->where('is_delete', 0)->get('tr_spk_material_header')->row();
+        $row = $this->_active_spk_query()
+            ->select('status')
+            ->where('spk_no', $spk_no)
+            ->get('tr_spk_material_header')
+            ->row();
         return $row ? $row->status : null;
     }
 
@@ -493,7 +562,7 @@ class Spk_material_model extends BF_Model
      * @param int    $user_id
      * @return array
      */
-    public function release_spk($spk_no, $user_id)
+    public function release_spk($spk_no, $user_id, $id_spk = null)
     {
         $spk_no = trim((string) $spk_no);
         if ($spk_no === '') {
@@ -504,8 +573,11 @@ class Spk_material_model extends BF_Model
         $this->db->trans_begin();
 
         $old = $this->db->query(
-            "SELECT * FROM tr_spk_material_header WHERE spk_no = ? AND is_delete = 0 LIMIT 1 FOR UPDATE",
-            [$spk_no]
+            "SELECT * FROM tr_spk_material_header
+             WHERE spk_no = ? AND is_delete = 0 AND status <> 'Cancelled'
+             AND (id = ? OR ? IS NULL)
+             ORDER BY id DESC LIMIT 1 FOR UPDATE",
+            [$spk_no, $id_spk, $id_spk]
         )->row_array();
 
         if (!$old) {
@@ -529,7 +601,7 @@ class Spk_material_model extends BF_Model
             'updated_at' => $now,
         ];
 
-        $this->db->where('spk_no', $spk_no)->where('is_delete', 0)->update('tr_spk_material_header', $update_data);
+        $this->db->where('id', (int) $old['id'])->update('tr_spk_material_header', $update_data);
 
         if ($this->db->trans_status() === FALSE) {
             $this->db->trans_rollback();
@@ -561,15 +633,15 @@ class Spk_material_model extends BF_Model
                     SUM(CASE WHEN h.status = 'Released' AND NOT EXISTS (
                         SELECT 1 FROM production_reports pr
                         JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail
-                        WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
+                        WHERE d2.id_spk = h.id AND pr.status_draft = 0 AND pr.created_at >= h.created_at
                     ) THEN 1 ELSE 0 END) as released_count,
                     SUM(CASE WHEN h.status = 'Released' AND EXISTS (
                         SELECT 1 FROM production_reports pr
                         JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail
-                        WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
+                        WHERE d2.id_spk = h.id AND pr.status_draft = 0 AND pr.created_at >= h.created_at
                     ) THEN 1 ELSE 0 END) as closed_count,
                     SUM(CASE WHEN h.status IN ('Material Requested', 'Material On Load', 'Material Confirmed', 'Released') THEN 1 ELSE 0 END) as all_count
-                FROM tr_spk_material_header h WHERE h.is_delete = 0";
+                FROM tr_spk_material_header h WHERE h.is_delete = 0 AND h.status <> 'Cancelled'";
         $row = $this->db->query($sql)->row_array();
 
         return [
@@ -595,29 +667,30 @@ class Spk_material_model extends BF_Model
     {
         $this->db->select("
             h.*,
-            (SELECT COUNT(*) FROM tr_spk_material_detail d WHERE d.spk_no = h.spk_no) as detail_count,
+            (SELECT COUNT(*) FROM tr_spk_material_detail d WHERE d.id_spk = h.id) as detail_count,
             (SELECT pr.status_draft
              FROM production_reports pr
              JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail
-             WHERE d2.spk_no = h.spk_no AND pr.created_at >= h.created_at
+             WHERE d2.id_spk = h.id AND pr.created_at >= h.created_at
              ORDER BY pr.id DESC LIMIT 1) as pr_status_draft
         ", false);
         $this->db->from('tr_spk_material_header h');
         $this->db->where('h.is_delete', 0);
+        $this->db->where('h.status <>', 'Cancelled');
 
         if ($status_filter === 'released') {
             $this->db->where('h.status', 'Released');
             $this->db->where("NOT EXISTS (
                 SELECT 1 FROM production_reports pr
                 JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail
-                WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
+                WHERE d2.id_spk = h.id AND pr.status_draft = 0 AND pr.created_at >= h.created_at
             )", null, false);
         } elseif ($status_filter === 'closed') {
             $this->db->where('h.status', 'Released');
             $this->db->where("EXISTS (
                 SELECT 1 FROM production_reports pr
                 JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail
-                WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
+                WHERE d2.id_spk = h.id AND pr.status_draft = 0 AND pr.created_at >= h.created_at
             )", null, false);
         } elseif ($status_filter === 'all') {
             $this->db->where_in('h.status', ['Material Requested', 'Material On Load', 'Material Confirmed', 'Released']);
@@ -651,20 +724,21 @@ class Spk_material_model extends BF_Model
     {
         $this->db->from('tr_spk_material_header h');
         $this->db->where('h.is_delete', 0);
+        $this->db->where('h.status <>', 'Cancelled');
 
         if ($status_filter === 'released') {
             $this->db->where('h.status', 'Released');
             $this->db->where("NOT EXISTS (
                 SELECT 1 FROM production_reports pr
                 JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail
-                WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
+                WHERE d2.id_spk = h.id AND pr.status_draft = 0 AND pr.created_at >= h.created_at
             )", null, false);
         } elseif ($status_filter === 'closed') {
             $this->db->where('h.status', 'Released');
             $this->db->where("EXISTS (
                 SELECT 1 FROM production_reports pr
                 JOIN tr_spk_material_detail d2 ON d2.id = pr.id_tr_spk_detail
-                WHERE d2.spk_no = h.spk_no AND pr.status_draft = 0 AND pr.created_at >= h.created_at
+                WHERE d2.id_spk = h.id AND pr.status_draft = 0 AND pr.created_at >= h.created_at
             )", null, false);
         } elseif ($status_filter === 'all') {
             $this->db->where_in('h.status', ['Material Requested', 'Material On Load', 'Material Confirmed', 'Released']);
