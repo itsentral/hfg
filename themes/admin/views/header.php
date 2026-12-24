@@ -271,7 +271,8 @@ if (!function_exists('get_company_logo')) {
   <!-- [ Pre-loader ] start -->
   <div id="app-loader" class="app-loader">
     <div class="app-loader__content">
-      <img class="app-loader__logo" src="<?= get_company_logo('logo'); ?>" alt="Logo">
+      <img class="app-loader__logo" src="<?= get_company_logo('logo'); ?>" alt="Logo" width="180"
+        style="display:block; width:auto; height:auto; max-width:180px; max-width:min(180px, 60vw); max-height:80px; object-fit:contain;">
       <div class="app-loader__typing" aria-label="Loading">
         <span class="app-loader__word">loading</span>
       </div>
