@@ -160,6 +160,115 @@ if (!function_exists('get_company_logo')) {
   </script>
 
   <style>
+    /* Loader ditampilkan sebelum seluruh aset eksternal tersedia. */
+    #app-loader.app-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bs-body-bg, #ffffff);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    #app-loader .app-loader__content {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    #app-loader .app-loader__logo {
+      display: block;
+      width: auto;
+      height: auto;
+      max-width: 180px;
+      max-width: min(180px, 60vw);
+      max-height: 80px;
+      object-fit: contain;
+      background: transparent;
+    }
+
+    #app-loader .app-loader__typing {
+      display: inline-flex;
+      align-items: center;
+      min-height: 1.2em;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--bs-secondary-color, #64748b);
+      text-transform: lowercase;
+    }
+
+    #app-loader .app-loader__word {
+      display: inline-block;
+      overflow: hidden;
+      white-space: nowrap;
+      width: 0;
+      animation: loaderTyping 3.2s steps(7, end) infinite;
+    }
+
+    #app-loader .app-loader__typing::after {
+      content: "";
+      width: 2px;
+      height: 1.05em;
+      margin-left: 3px;
+      background: currentColor;
+      animation: loaderCaret 0.72s step-end infinite;
+    }
+
+    @keyframes loaderTyping {
+      0%,
+      8% {
+        width: 0;
+      }
+      46%,
+      74% {
+        width: 7.6ch;
+      }
+      92%,
+      100% {
+        width: 0;
+      }
+    }
+
+    @keyframes loaderCaret {
+      0%,
+      45% {
+        opacity: 1;
+      }
+      46%,
+      100% {
+        opacity: 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #app-loader .app-loader__word,
+      #app-loader .app-loader__typing::after {
+        animation: none;
+      }
+      #app-loader .app-loader__word {
+        width: auto;
+      }
+    }
+
+    /* smooth hide animation */
+    #app-loader {
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+
+    #app-loader.hide {
+      opacity: 0;
+      transform: scale(0.98);
+      pointer-events: none;
+    }
+
     /* Paksa modal bisa scroll */
     #dialog-popup .modal-content {
       max-height: calc(100vh - 60px);
@@ -271,8 +380,7 @@ if (!function_exists('get_company_logo')) {
   <!-- [ Pre-loader ] start -->
   <div id="app-loader" class="app-loader">
     <div class="app-loader__content">
-      <img class="app-loader__logo" src="<?= get_company_logo('logo'); ?>" alt="Logo" width="180"
-        style="display:block; width:auto; height:auto; max-width:180px; max-width:min(180px, 60vw); max-height:80px; object-fit:contain;">
+      <img class="app-loader__logo" src="<?= get_company_logo('logo'); ?>" alt="Logo" width="180">
       <div class="app-loader__typing" aria-label="Loading">
         <span class="app-loader__word">loading</span>
       </div>
