@@ -42,6 +42,12 @@ One `-` bullet per event, newest first:
 | `[TODO]` | Something was deliberately deferred, and what would settle it |
 
 ---
+- **2026-12-23** `[DECISION][FEAT-08]` **Varian BOM item Laporan Produksi mengikuti coil aktual.** Submit SPK TEST ditolak
+  untuk Stok Bebas SPANDECK 5 Mtr karena aturan 2026-10-26 memakai varian SPK pertama (milik produk 6 Mtr). User menyetujui
+  varian = baris BOM produk item yang materialnya sama dengan coil sumber, untuk KW 1, Stok Bebas, KW 2. Ditolak: tetap
+  mengikuti varian SPK. FR-48 dan FR-74 direvisi; kode `production_report` disesuaikan dan diuji lewat
+  `application/modules/production_report/tests/ItemBomVariantTest.php`. `[TODO]` mockup `ui-mockup/app.js` belum disesuaikan;
+  form SPK belum mewajibkan pilihan varian BOM.
 - **2026-11-20** `[DECISION][FEAT-08]` **HPP: Consumables, Biaya Koordinasi, Scrap dari General Rate; field jurnal JV016 tanpa desimal.** Keputusan user, disetujui (`input/2026-11-20-hpp-rate-general-pembulatan-jurnal/notes.md`): Consumables/Pcs = General Rate Consumables (Rp/Kg) × Berat/Pcs,
   Koordinasi/Pcs = General Rate Biaya Koordinasi (Rp/Kg) × Berat/Pcs, Scrap/Pcs = General Rate %Scrap × Biaya Material/Pcs; Man Power, FOH, Bahan Pendukung Khusus tetap
   Rp/Kg Hasil Costing varian BOM. Ditolak: tetap Rp/Kg Hasil Costing untuk keenam komponen (FR-48 2026-10-26). Kolom `production_reports` yang dirujuk template JV016

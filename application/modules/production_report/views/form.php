@@ -457,7 +457,7 @@
             </strong>.
           </p>
           <div class="small text-muted">
-            <i class="fa fa-info-circle me-1"></i> You can still save this report as a <strong>Draft</strong>. However, the <strong>Save &amp; Submit Report</strong> button to Accounting will be locked until <em>Update Costing</em> is run on the related variants.
+            <i class="fa fa-info-circle me-1"></i> You can still save this report as a <strong>Draft</strong>. However, the <strong>Save &amp; Submit Report</strong> button to Accounting will reject these products until <em>Update Costing</em> is run on the related variants.
           </div>
         </div>
       </div>
@@ -1851,7 +1851,7 @@
       $('#gateMsg').html('<span class="text-warning"><i class="fa fa-exclamation-triangle me-1"></i> There is a Hold Coil — Save as <strong>Draft</strong>. Submit is waiting for a Purchasing decision.</span>');
     } else if (missingCosting) {
       $('#holdNote').hide();
-      $('#gateMsg').html('<span class="text-warning"><i class="fa fa-exclamation-triangle me-1"></i> Costing Incomplete — Save as <strong>Draft</strong> active. Submit is locked until Update Costing.</span>');
+      $('#gateMsg').html('<span class="text-warning"><i class="fa fa-exclamation-triangle me-1"></i> Costing Incomplete — Save as <strong>Draft</strong> active. Submit will be rejected for products without costing.</span>');
     } else {
       $('#holdNote').hide();
       $('#gateMsg').text('Save Draft or Submit Report.');
@@ -2280,38 +2280,21 @@
     $('#auditTable tbody').html(html);
   }
 
+  function textList(rows) {
+    var $ul = $('<ul class="text-start mb-0">');
+    $.each(rows || [], function(i, row) {
+      $('<li>').text(row).appendTo($ul);
+    });
+    return $ul[0].outerHTML;
+  }
+
   // ── SAVE & SUBMIT REPORT ──
   async function submitReport(isDraft) {
     isDraft = isDraft || 0;
 
     var calcRes = recalc();
 
-    // ── SUBMIT LOCK JIKA DATA PRODUCT COSTING BELUM LENGKAP (FR-48, FR-74) ──
-    if (!isDraft && COSTING_CHECK && !COSTING_CHECK.is_all_available) {
-      var missingList = (COSTING_CHECK.missing_products || []).map(function(p) {
-        return '<li><strong>' + (p.nm_produk || 'Produk') + '</strong> (Varian: ' + (p.no_uniq_id || '-') + ')</li>';
-      }).join('');
-
-      Swal.fire({
-        icon: 'warning',
-        title: 'Report Submit Locked',
-        html: '<div class="text-start">' +
-              '<p>The Production Report cannot be submitted to Accounting because the <strong>Product Costing</strong> data for the following products has not been updated:</p>' +
-              '<ul>' + missingList + '</ul>' +
-              '<p class="mb-0 text-muted small"><i class="fa fa-info-circle me-1"></i> You can save the report as <strong>Draft</strong> first by pressing the <strong>Save Draft</strong>, button, or click the button below to open the Costing Simulation module.</p>' +
-              '</div>',
-        showCancelButton: true,
-        confirmButtonColor: '#f59e0b',
-        cancelButtonColor: '#6c757d',
-        confirmButtonText: '<i class="fa fa-external-link me-1"></i> Open Costing Simulation',
-        cancelButtonText: 'Close'
-      }).then(function(res) {
-        if (res.isConfirmed) {
-          window.open(SIMULASI_COSTING_URL, '_blank');
-        }
-      });
-      return;
-    }
+    // Kelengkapan Product Costing diperiksa server per item memakai coil aktual (FR-48, FR-74).
 
     // ── SUBMIT LOCK JIKA ADA HOLD COIL (FR-18, FR-98) ──
     if (!isDraft && state.hold.length > 0) {
@@ -2554,24 +2537,11 @@
       claims: payloadClaims
     };
 
-    // Helper untuk mencari Varian BOM SPK (FR-48, FR-74)
-    function getSpkVariantFor(productId) {
-      if (SPK_PRODUCTS && SPK_PRODUCTS.length > 0) {
-        var sp = SPK_PRODUCTS.find(function(x) {
-          return x.id_product_lvl_4 == productId || x.product_lvl_4_id == productId || x.id_produk_fg == productId;
-        });
-        if (sp && sp.no_uniq_id) return sp.no_uniq_id;
-        if (SPK_PRODUCTS[0] && SPK_PRODUCTS[0].no_uniq_id) return SPK_PRODUCTS[0].no_uniq_id;
-      }
-      return 'Type 001.1';
-    }
-
     // Items: FG KW1 & Bebas
     $.each(state.fg, function(i, f) {
       payload.items.push({
         kategori: (f.kind === 'bebas') ? 'stok_bebas' : 'kw_1',
         id_product_lvl_4: f.productId,
-        no_uniq_id: f.no_uniq_id || getSpkVariantFor(f.productId),
         nama_produk: f.productName,
         kode_baby_coil: f.coil,
         metode_input: f.method,
@@ -2596,7 +2566,6 @@
       payload.items.push({
         kategori: 'kw_2_internal',
         id_product_lvl_4: r.productId,
-        no_uniq_id: r.no_uniq_id || getSpkVariantFor(r.productId),
         nama_produk: p ? (p.nama + '-KW2-I-' + numStr) : 'KW2-I',
         kode_baby_coil: r.coil || null,
         metode_input: 1,
@@ -2617,7 +2586,6 @@
       payload.items.push({
         kategori: 'kw_2_supplier',
         id_product_lvl_4: r.productId,
-        no_uniq_id: r.no_uniq_id || getSpkVariantFor(r.productId),
         nama_produk: p ? (p.nama + '-KW2-S-' + numStr) : 'KW2-S',
         kode_baby_coil: r.coil || null,
         metode_input: 1,
@@ -2712,7 +2680,17 @@
         },
         success: function(response) {
           Swal.close();
-          if (response.status == 1) {
+          if (response.status == 1 && response.warnings && response.warnings.length) {
+            // Varian BOM coil aktual berbeda dari varian SPK (FR-74)
+            Swal.fire({
+              icon: 'warning',
+              title: 'Saved with Notes',
+              html: textList(response.warnings),
+              confirmButtonText: 'OK'
+            }).then(function() {
+              window.location.href = BASE_MODULE_URL;
+            });
+          } else if (response.status == 1) {
             Swal.fire({
               icon: 'success',
               title: 'Success',
@@ -2736,7 +2714,8 @@
             Swal.fire({
               icon: 'warning',
               title: 'Product Costing Incomplete',
-              html: response.message,
+              html: $('<p>').text(response.message)[0].outerHTML + textList(response.details),
+              showConfirmButton: !!response.costing_only,
               showCancelButton: true,
               confirmButtonColor: '#f59e0b',
               confirmButtonText: '<i class="fa fa-external-link me-1"></i> Open Costing Simulation',
