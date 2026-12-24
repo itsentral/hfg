@@ -34,7 +34,7 @@ $penyusutan      = (!empty($data)) ? $data[0]['penyusutan'] : 'Y';
                         <option value="0">Select Owned Assets</option>
                         <?php foreach ($list_cab as $valx): ?>
                             <?php $sexd = ($valx['id_branch'] == $kdcab) ? 'selected' : ''; ?>
-                            <option value="<?= $valx['id_branch'] ?>" <?= $sexd ?>><?= strtoupper((string) $valx['nm_alias']) ?></option>
+                            <option value="<?= html_escape((string) $valx['id_branch']) ?>" <?= $sexd ?>><?= html_escape(strtoupper((string) $valx['nm_alias'])) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -45,7 +45,7 @@ $penyusutan      = (!empty($data)) ? $data[0]['penyusutan'] : 'Y';
                         <option value="0">Select Tax Category</option>
                         <?php foreach ($list_pajak as $valx): ?>
                             <?php $sexd = ($valx['id'] == $category_pajak) ? 'selected' : ''; ?>
-                            <option value="<?= $valx['id'] ?>" <?= $sexd ?>><?= strtoupper((string) $valx['nm_category']) ?></option>
+                            <option value="<?= (int) $valx['id'] ?>" <?= $sexd ?>><?= html_escape(strtoupper((string) $valx['nm_category'])) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>

@@ -102,11 +102,23 @@ class Asset extends Admin_Controller
             $tanda2 = '';
 
             if (empty($id)) {
-                $qAc        = "SELECT max(kd_asset) as maxP FROM asset WHERE kd_asset LIKE 'ORI-" . $Ym . "%' ";
-                $src_ac     = $this->db->query($qAc)->result_array();
-                $max_id     = substr((string) $src_ac[0]['maxP'], -6);
-                $nil_id     = (int) $max_id + 1;
-                $code_asset = 'ORI-' . $Ym . sprintf('%06s', $nil_id);
+                $company_code = strtoupper(trim((string) (get_identitas()->kode ?? '')));
+                // kd_asset allows 25 characters, including the separator and ten digits.
+                if (!preg_match('/\A[A-Z0-9_-]{1,14}\z/', $company_code)) {
+                    echo json_encode(['pesan' => 'Configure a valid company code in Company Identity before adding assets.', 'status' => 0]);
+                    return;
+                }
+                // Continue the monthly sequence even when legacy codes have yet to be migrated.
+                $sequence = $this->db->query(
+                    'SELECT MAX(CAST(RIGHT(kd_asset, 6) AS UNSIGNED)) AS last_number FROM asset WHERE kd_asset REGEXP ?',
+                    ['^(' . $company_code . '|ORI)-' . $Ym . '[0-9]{6}$']
+                )->row_array();
+                $next_number = (int) $sequence['last_number'] + 1;
+                if ($next_number > 999999) {
+                    echo json_encode(['pesan' => 'Asset numbering for this month is full.', 'status' => 0]);
+                    return;
+                }
+                $code_asset = sprintf('%s-%s%06d', $company_code, $Ym, $next_number);
                 $tanda2     = $code_asset;
             } else {
                 $code_asset = $kd_asset;
@@ -408,7 +420,7 @@ class Asset extends Admin_Controller
         if (!empty($Q_result)) {
             foreach ($Q_result as $row) {
                 $selx = ($row->id_costcenter == $cs) ? 'selected' : '';
-                $option .= "<option value='" . $row->id_costcenter . "' " . $selx . ">" . strtoupper((string) $row->nm_costcenter) . "</option>";
+                $option .= "<option value='" . html_escape((string) $row->id_costcenter) . "' " . $selx . ">" . html_escape(strtoupper((string) $row->nm_costcenter)) . "</option>";
             }
         }
         echo json_encode(array('option' => $option));
