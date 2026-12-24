@@ -368,6 +368,9 @@ class Production_report extends Admin_Controller
             }
         }
 
+        // Varian BOM tiap item mengikuti material coil aktual (FR-48, FR-74)
+        $costing_check = $this->pr_model->check_costing_availability_for_items($items, $materials, $id_tr_spk_detail);
+
         // Validasi template jurnal (JV016 via ms_jurnal_mapping) wajib siap sebelum submit final
         if ($is_submit) {
             $jurnal_check = $this->_validate_jurnal_template();
@@ -377,15 +380,16 @@ class Production_report extends Admin_Controller
             }
 
             // Validasi ketersediaan Product Costing (FR-48, FR-74) sebelum submit final
-            $costing_check = $this->pr_model->check_costing_availability_for_items($items, $spk_header);
             if (!$costing_check['is_all_available']) {
-                $missing_names = array_unique(array_column($costing_check['missing_products'] ?? [], 'nm_produk'));
-                $missing_str = implode(', ', $missing_names ?? []);
                 echo json_encode([
                     'status'           => 0,
                     'costing_missing'  => true,
                     'missing_products' => $costing_check['missing_products'],
-                    'message'          => 'The Production Report cannot be submitted to Accounting because the Product Costing data for product [' . $missing_str . '] has not been updated in the Costing Simulation module. Please run Update Costing first or Save as Draft.'
+                    'costing_only'     => !array_filter($costing_check['missing_products'], function ($p) {
+                        return $p['reason'] !== 'costing_missing';
+                    }),
+                    'details'          => $costing_check['messages'],
+                    'message'          => 'The Production Report cannot be submitted to Accounting yet. Fix the items below or Save as Draft.',
                 ]);
                 exit;
             }
@@ -426,6 +430,7 @@ class Production_report extends Admin_Controller
             echo json_encode([
                 'status'    => 1,
                 'message'   => 'Production report saved successfully!',
+                'warnings'  => $costing_check['warnings'],
                 'report_id' => $report_id
             ]);
         } else {
@@ -598,8 +603,11 @@ class Production_report extends Admin_Controller
             return;
         }
 
-        $spk_no = $data['report']['spk_header']['spk_no'] ?? ($data['report']['header']['no_spk'] ?? '');
-        $data['costing_check'] = $this->pr_model->check_costing_availability_for_spk($spk_no);
+        $data['costing_check'] = $this->pr_model->check_costing_availability_for_items(
+            $data['report']['items'],
+            $data['report']['materials'],
+            $data['report']['header']['id_tr_spk_detail'] ?? null
+        );
         $data['rates'] = $this->pr_model->get_cost_rates();
 
         $this->template->title('Production HPP Report');
@@ -631,7 +639,7 @@ class Production_report extends Admin_Controller
             exit;
         }
 
-        $result = $this->pr_model->recalculate_draft_hpp($report_id);
+        $result = $this->pr_model->recalculate_draft_hpp($report_id, $this->auth->user_id());
 
         if ($result['status'] === 1) {
             $new_report = $this->db->get_where('production_reports', ['id' => $report_id])->row_array();
