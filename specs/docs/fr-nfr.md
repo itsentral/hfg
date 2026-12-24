@@ -532,9 +532,9 @@ Aktor setiap master ditetapkan user 2026-10-07 (open question 10) dan tercatat d
 
 **Pemakaian rate di HPP Laporan Produksi**
 
-- **FR-48** (**direvisi 2026-10-26; komponen 4–6 direvisi 2026-11-20**) — HPP per item pada `production_report_items`
+- **FR-48** (**direvisi 2026-10-26; komponen 4–6 direvisi 2026-11-20; penentuan varian direvisi 2026-12-23**) — HPP per item pada `production_report_items`
   memakai enam komponen biaya selain Material. Komponen 1–3 diambil dalam **Rp/Kg dari Hasil Costing varian BOM
-  yang dipakai SPK** (FR-74); komponen 4–6 diambil dari **General Rate** (`rate_generals`, `pc-general-rate.html`);
+  yang sesuai coil aktual** (FR-74); komponen 4–6 diambil dari **General Rate** (`rate_generals`, `pc-general-rate.html`);
   tidak ada yang diambil dari Master Rate Laporan Produksi (`rate.html`):
   1. **Man Power** ← Rp/Kg Man Power Cost (Hasil Costing),
   2. **FOH** ← Rp/Kg FOH (Hasil Costing),
@@ -548,10 +548,11 @@ Aktor setiap master ditetapkan user 2026-10-07 (open question 10) dan tercatat d
   Type 001.1: Berat/Meter 1,3397 Kg). Ini mengisi kolom `main_power_cost_*`,
   `bahan_pendukung_cost_*`, `foh_cost_*`, `consumables_cost_*`, `coordinator_cost_*`,
   `scrap_cost_*`. Untuk KW 1 dan KW 2 pembagian 40%/60% pada FR-21 tetap berlaku.
-  `start_time`/`finished_time` laporan tidak ikut dihitung. **Varian BOM tiap item mengikuti SPK
-  (ditambahkan 2026-10-26):** item KW 1 memakai varian produk itu pada SPK; item **Stok Bebas** dan
-  **KW 2** (Internal dan Supplier) memakai varian produk yang sama bila produknya ada di SPK, kalau
-  tidak memakai varian SPK yang pertama (lihat FR-74). _Teks FR-48 sebelumnya (rate dicari
+  `start_time`/`finished_time` laporan tidak ikut dihitung. **Varian BOM tiap item mengikuti coil
+  aktual (direvisi 2026-12-23):** untuk KW 1, Stok Bebas, dan KW 2 (Internal dan Supplier), varian = baris
+  `ms_bom_detail` pada BOM **produk item itu sendiri** yang `id_material`-nya sama dengan `id_material` coil sumber item
+  (lihat FR-74). _Teks 2026-10-26 (mengikuti varian SPK; bila produk tidak ada di SPK memakai varian SPK yang pertama)
+  digantikan; sumber: `input/2026-12-23-varian-bom-ikut-coil-aktual/notes.md`._ _Teks FR-48 sebelumnya (rate dicari
   lewat Product Category (Level 2), KW 2 memakai Master Rate Generals "Scrap") digantikan._
   _Sumber revisi 2026-11-20: `input/2026-11-20-hpp-rate-general-pembulatan-jurnal/notes.md` (disetujui user).
   Teks 2026-10-26 untuk komponen 4–6 (Rp/Kg Consumables, Biaya Koordinasi, dan Scrap dari Hasil Costing × `berat_per_pcs`) digantikan._
@@ -826,11 +827,19 @@ diasumsikan, mohon konfirmasi** (open question 25–32); hanya tujuan fitur yang
   simulasi dan menyesuaikan nama field/label ERD (OQ 55). Pada mockup, `hpp.html` membaca Hasil
   Costing dari data Simulasi (`pc-simulasi.html`); Master Rate lama (`rate.html`) **dipensiunkan**
   dan tidak lagi dipakai (OQ 54).
-  **Stok Bebas dan KW 2 mengikuti varian SPK (ditambahkan 2026-10-26, jawaban user: "KW2 juga ikuti
-  varian berdasarkan produk yang sudah dipilih di SPK"):** pada Laporan Produksi, item Stok Bebas dan
-  KW 2 tidak memilih varian sendiri. Varian BOM-nya = varian produk yang sama pada SPK; bila produk
-  itu tidak ada di SPK, dipakai varian SPK yang pertama. Dengan begitu komponen Man Power sampai Scrap
-  pada Stok Bebas dan KW 2 tidak Rp 0.
+  **Varian pada Laporan Produksi mengikuti coil aktual (direvisi 2026-12-23, jawaban user: "setuju, ikuti coil
+  aktual"; `input/2026-12-23-varian-bom-ikut-coil-aktual/notes.md`):** varian SPK adalah rencana; varian yang disimpan di
+  `production_report_items.no_uniq_id` dan dipakai FR-48 ditentukan sistem untuk **semua** item (KW 1, Stok Bebas, KW 2):
+  1. Ambil `id_material` dari coil sumber item (`warehouse_stock_coil`). Bila coil item kosong tetapi semua coil laporan
+     berjenis material sama, material itu yang dipakai.
+  2. Varian = baris `ms_bom_detail` aktif pada BOM produk item itu dengan `id_material` yang sama.
+  3. **Submit ditolak** dengan alasan per produk bila: coil sumber belum jelas, material coil tidak ada di BOM produk, atau
+     Hasil Costing varian itu belum di-Update Costing. **Draft tetap dapat disimpan** (varian kosong dan/atau komponen 1–3
+     Rp 0). Sistem tidak menebak varian lain.
+  4. Bila SPK memuat varian untuk produk itu dan berbeda dari hasil butir 2, sistem **memberi peringatan tanpa menolak**.
+
+  _Teks 2026-10-26 (Stok Bebas dan KW 2 mengikuti varian SPK; bila produk tidak ada di SPK dipakai varian SPK yang pertama)
+  digantikan: `no_uniq_id` hanya dimiliki satu produk, sehingga varian produk lain tidak pernah menemukan Hasil Costing._
 
 ### Claim Material (Kompensasi / Retur) — 2026-10-27
 
@@ -1649,3 +1658,7 @@ FR-49, NFR-09 disesuaikan.
 **Pembaruan 2026-11-20 (Proses Subkont).** FR-99–FR-125, NFR-18–NFR-21 dan OQ-S1–OQ-S12 ditambahkan dari `input/Production Planning/`
 (BPMN D02/D002, workbook Rev.2, 15 jawaban user). Nama tabel/kolom masih usulan (ERD halaman "Subkont ERD"). Jawaban user (15 jawaban + OQ-S1–S10, 2026-11-20) menutup alur utama; dua konfirmasi kecil
 (OQ-S11, OQ-S12) tercatat di "Open questions Subkont". Mockup Subkont belum dibuat (menunggu dokumen disetujui; Master Supplier dimockup mengikuti modul `supplier`).
+
+**Pembaruan 2026-12-23 (varian BOM ikut coil aktual).** Permintaan user, disetujui
+(`input/2026-12-23-varian-bom-ikut-coil-aktual/notes.md`): varian BOM tiap item Laporan Produksi ditentukan dari material coil
+aktual pada BOM produk item itu, bukan dari varian SPK. FR-48 dan FR-74 disesuaikan.

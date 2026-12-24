@@ -268,8 +268,13 @@
         <div>
           <h6 class="fw-bold mb-1 text-dark">Product Costing Data Incomplete (FR-48, FR-74)</h6>
           <div class="small text-dark">
-            This report still has status <strong>Draft</strong> and contains products that have not been updated in the <strong>Costing Simulation</strong> module (cost components are Rp 0).
-            Run <em>Update Costing</em> in the Costing Simulation module, then click the <strong>"Pull Latest Costing Rate"</strong> button before submitting the report to Accounting.
+            This report still has status <strong>Draft</strong> and the following items are not ready:
+            <ul class="mb-1">
+              <?php foreach ($costing_check['messages'] as $msg): ?>
+                <li><?= htmlspecialchars($msg); ?></li>
+              <?php endforeach; ?>
+            </ul>
+            Fix the data above, then click the <strong>"Pull Latest Costing Rate"</strong> button before submitting the report to Accounting.
           </div>
         </div>
       </div>
@@ -765,7 +770,11 @@ $(document).ready(function() {
         dataType: 'json',
         success: function(response) {
           Swal.close();
-          if (response.status === 1) {
+          if (response.status === 1 && response.warnings && response.warnings.length) {
+            Swal.fire({ icon: 'warning', title: 'Saved with Notes', text: response.warnings.join(' ') }).then(function() {
+              window.location.reload();
+            });
+          } else if (response.status === 1) {
             Swal.fire({
               icon: 'success',
               title: 'Success',

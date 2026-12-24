@@ -156,7 +156,7 @@ class Production_report_model extends CI_Model
 
         $res = $this->db->get()->result_array();
         foreach ($res as &$row) {
-            // Ambil varian pertama dan berat_per_meter dari ms_bom_detail untuk produk ini
+            // Standar berat_per_meter dari baris BOM pertama; varian SPK yang kosong dibiarkan kosong (FR-74)
             $b = $this->db->select('d.no_uniq_id, d.berat_per_meter')
                 ->from('ms_bom_header h')
                 ->join('ms_bom_detail d', 'd.id_bom = h.id AND d.is_delete = 0')
@@ -166,12 +166,8 @@ class Production_report_model extends CI_Model
                 ->limit(1)
                 ->get()->row();
             if ($b && !empty($b->no_uniq_id)) {
-                $row['no_uniq_id']    = !empty($row['no_uniq_id']) ? $row['no_uniq_id'] : $b->no_uniq_id;
                 $row['std_per_meter'] = (float)($b->berat_per_meter ?? 0);
             } else {
-                if (empty($row['no_uniq_id'])) {
-                    $row['no_uniq_id'] = 'Type 001.1';
-                }
                 $row['std_per_meter'] = 0;
             }
         }
@@ -276,22 +272,9 @@ class Production_report_model extends CI_Model
             }
         }
 
-        if (empty($no_uniq_id)) {
-            $bom = $this->db->select('d.no_uniq_id')
-                ->from('ms_bom_header h')
-                ->join('ms_bom_detail d', 'd.id_bom = h.id AND d.is_delete = 0')
-                ->where('h.id_produk', $code_lv4)
-                ->where('h.is_delete', 0)
-                ->order_by('d.urut', 'ASC')
-                ->limit(1)
-                ->get()->row();
-            if ($bom && !empty($bom->no_uniq_id)) {
-                $no_uniq_id = $bom->no_uniq_id;
-            }
-        }
-
         $costing = null;
-        if (!empty($code_lv4)) {
+        // Varian kosong tidak ditebak: costing dianggap belum tersedia (FR-48, FR-74)
+        if (!empty($code_lv4) && !empty($no_uniq_id)) {
             $this->db->select('
                 code_lv4,
                 no_uniq_id,
@@ -304,9 +287,7 @@ class Production_report_model extends CI_Model
             ');
             $this->db->from('product_costing_detail');
             $this->db->where('code_lv4', $code_lv4);
-            if (!empty($no_uniq_id)) {
-                $this->db->where('no_uniq_id', $no_uniq_id);
-            }
+            $this->db->where('no_uniq_id', $no_uniq_id);
             $this->db->order_by('id', 'DESC');
             $this->db->limit(1);
             $costing = $this->db->get()->row();
@@ -346,27 +327,155 @@ class Production_report_model extends CI_Model
     }
 
     /**
-     * Periksa ketersediaan Product Costing untuk seluruh produk FG pada SPK.
+     * Petakan alias coil (id, no_coil, kode_internal) ke id_material dari material laporan.
+     */
+    public function get_coil_material_map(array $materials)
+    {
+        $map = [];
+        foreach ($materials as $m) {
+            $coil_id = (int) ($m['id_unpack_baby_coil'] ?? 0);
+            $code    = trim((string) ($m['coil_code'] ?? ''));
+            if (!$coil_id && $code === '') {
+                continue;
+            }
+            $this->db->select('id, id_material, no_coil, kode_internal')->from('warehouse_stock_coil');
+            $this->db->where($coil_id ? 'id' : 'no_coil', $coil_id ?: $code);
+            $coil = $this->db->order_by('id', 'DESC')->limit(1)->get()->row_array();
+            if (!$coil || trim((string) $coil['id_material']) === '') {
+                continue;
+            }
+            foreach ([$coil['id'], $coil['no_coil'], $coil['kode_internal'], $code] as $alias) {
+                $alias = trim((string) $alias);
+                if ($alias !== '') {
+                    $map[$alias] = $coil['id_material'];
+                }
+            }
+        }
+        return $map;
+    }
+
+    /**
+     * Tentukan varian BOM dan rate Hasil Costing tiap item (KW 1, Stok Bebas, KW 2).
+     * Varian = baris BOM milik produk item itu yang materialnya sama dengan coil sumber (FR-48, FR-74).
+     * Dipakai bersama oleh validasi submit, perhitungan HPP, dan banner agar hasilnya selalu sama.
+     *
+     * @return array per index item: product_name, no_uniq_id, id_material, rates, is_available,
+     *               reason ('' | coil_missing | bom_missing | costing_missing), spk_uniq_ids
+     */
+    public function resolve_items_costing(array $items, array $materials, $id_tr_spk_detail = null)
+    {
+        $coil_map         = $this->get_coil_material_map($materials);
+        $unique_materials = array_values(array_unique($coil_map));
+
+        $spk_product  = null;
+        $spk_variants = [];
+        if (!empty($id_tr_spk_detail)) {
+            $spk_detail = $this->db->select('id_spk, id_produk_fg')
+                ->where('id', $id_tr_spk_detail)
+                ->get('tr_spk_material_detail')->row_array();
+            if ($spk_detail) {
+                $spk_product = $spk_detail['id_produk_fg'];
+                $spk_rows = $this->db->select('id_produk_fg, no_uniq_id')
+                    ->where('id_spk', $spk_detail['id_spk'])
+                    ->get('tr_spk_material_detail')->result_array();
+                foreach ($spk_rows as $row) {
+                    if (!empty($row['no_uniq_id'])) {
+                        $spk_variants[(string) $row['id_produk_fg']][] = $row['no_uniq_id'];
+                    }
+                }
+            }
+        }
+
+        $result = [];
+        foreach ($items as $i => $it) {
+            $code_lv4 = $spk_product;
+            $name     = $it['nama_product_custom'] ?? '';
+            if (!empty($it['product_lvl_4_id'])) {
+                $product  = $this->db->select('code_lv4, nama')
+                    ->where('id', $it['product_lvl_4_id'])
+                    ->get('product_lvl_4')->row_array();
+                $code_lv4 = $product['code_lv4'] ?? null;
+                $name     = $name !== '' ? $name : ($product['nama'] ?? '');
+            }
+
+            $alias       = trim((string) ($it['source_material_coil'] ?? ''));
+            $id_material = $coil_map[$alias] ?? null;
+            if ($id_material === null && $alias === '' && count($unique_materials) === 1) {
+                $id_material = $unique_materials[0]; // hanya satu jenis material, tidak ambigu
+            }
+
+            $uniq = null;
+            if ($id_material !== null && !empty($code_lv4)) {
+                $bom = $this->db->select('d.no_uniq_id')
+                    ->from('ms_bom_header h')
+                    ->join('ms_bom_detail d', 'd.id_bom = h.id AND d.is_delete = 0')
+                    ->where('h.id_produk', $code_lv4)
+                    ->where('h.is_delete', 0)
+                    ->where('d.id_material', $id_material)
+                    ->order_by('h.id', 'DESC')
+                    ->order_by('d.urut', 'ASC')
+                    ->limit(1)
+                    ->get()->row_array();
+                $uniq = !empty($bom['no_uniq_id']) ? $bom['no_uniq_id'] : null;
+            }
+
+            $rates  = $this->get_costing_rates_for_variant($code_lv4, $uniq);
+            $reason = '';
+            if ($id_material === null) {
+                $reason = 'coil_missing';
+            } elseif ($uniq === null) {
+                $reason = 'bom_missing';
+            } elseif (!$rates['is_available']) {
+                $reason = 'costing_missing';
+            }
+
+            $result[$i] = [
+                'product_name' => $name !== '' ? $name : (string) $code_lv4,
+                'coil'         => $alias,
+                'no_uniq_id'   => $uniq,
+                'id_material'  => $id_material,
+                'rates'        => $rates,
+                'is_available' => $reason === '',
+                'reason'       => $reason,
+                'spk_uniq_ids' => $spk_variants[(string) $code_lv4] ?? [],
+            ];
+        }
+        return $result;
+    }
+
+    /**
+     * Pra-cek produk SPK sebelum coil dipilih: produk dianggap belum punya costing hanya bila
+     * tidak satu pun varian BOM-nya memiliki Hasil Costing. Varian pasti ditentukan saat simpan.
      */
     public function check_costing_availability_for_spk($spk_no, $id_spk = null)
     {
-        $products = $this->get_spk_products($spk_no, $id_spk);
         $missing = [];
         $available = [];
 
-        foreach ($products as $p) {
-            $code_lv4 = $p['id_produk_fg'];
-            $uniq     = $p['no_uniq_id'];
-            $rate     = $this->get_costing_rates_for_variant($code_lv4, $uniq);
+        foreach ($this->get_spk_products($spk_no, $id_spk) as $p) {
+            $variants = $this->db->select('d.no_uniq_id')
+                ->from('ms_bom_header h')
+                ->join('ms_bom_detail d', 'd.id_bom = h.id AND d.is_delete = 0')
+                ->where('h.id_produk', $p['id_produk_fg'])
+                ->where('h.is_delete', 0)
+                ->get()->result_array();
+
+            $is_available = false;
+            foreach ($variants as $v) {
+                $rate = $this->get_costing_rates_for_variant($p['id_produk_fg'], $v['no_uniq_id']);
+                if ($rate['is_available']) {
+                    $is_available = true;
+                    break;
+                }
+            }
 
             $info = [
-                'code_lv4'     => $code_lv4,
+                'code_lv4'     => $p['id_produk_fg'],
                 'nm_produk'    => $p['nm_produk_fg'],
-                'no_uniq_id'   => $uniq,
-                'is_available' => $rate['is_available'],
+                'no_uniq_id'   => $p['no_uniq_id'],
+                'is_available' => $is_available,
             ];
-
-            if ($rate['is_available']) {
+            if ($is_available) {
                 $available[] = $info;
             } else {
                 $missing[] = $info;
@@ -375,79 +484,91 @@ class Production_report_model extends CI_Model
 
         return [
             'is_all_available'   => empty($missing),
-            'missing_count'      => count($missing ?? []),
+            'missing_count'      => count($missing),
             'missing_products'   => $missing,
             'available_products' => $available,
         ];
     }
 
     /**
-     * Periksa ketersediaan Product Costing untuk payload items sebelum submit final.
+     * Periksa costing tiap item laporan berdasarkan coil aktual, beserta alasan bila belum siap
+     * dan peringatan bila varian coil berbeda dari varian yang dipilih di SPK (FR-74).
      */
-    public function check_costing_availability_for_items(array $items, array $spk_header = [])
+    public function check_costing_availability_for_items(array $items, array $materials, $id_tr_spk_detail = null)
     {
         $missing = [];
-        $available = [];
+        $messages = [];
+        $warnings = [];
 
-        $spk_prod_fallback = $spk_header['primary_product_code'] ?? null;
-        $spk_uniq_fallback = $spk_header['primary_bom_uniq_id'] ?? null;
-
-        foreach ($items as $it) {
-            $prod_id = !empty($it['product_lvl_4_id']) ? $it['product_lvl_4_id'] : $spk_prod_fallback;
-            $uniq    = !empty($it['no_uniq_id']) ? $it['no_uniq_id'] : $spk_uniq_fallback;
-
-            $rates = $this->get_costing_rates_for_variant($prod_id, $uniq);
-            $info = [
-                'prod_id'      => $prod_id,
-                'no_uniq_id'   => $rates['no_uniq_id'],
-                'nm_produk'    => $it['nama_product_custom'] ?? $prod_id,
-                'is_available' => $rates['is_available'],
-            ];
-
-            if ($rates['is_available']) {
-                $available[] = $info;
-            } else {
-                $missing[] = $info;
+        foreach ($this->resolve_items_costing($items, $materials, $id_tr_spk_detail) as $r) {
+            if (!$r['is_available']) {
+                $missing[] = [
+                    'nm_produk'   => $r['product_name'],
+                    'no_uniq_id'  => $r['no_uniq_id'],
+                    'id_material' => $r['id_material'],
+                    'reason'      => $r['reason'],
+                ];
+                $messages[] = $this->_costing_problem_message($r);
+            }
+            if ($r['no_uniq_id'] !== null && !empty($r['spk_uniq_ids'])
+                && !in_array($r['no_uniq_id'], $r['spk_uniq_ids'], true)) {
+                $warnings[] = 'Product [' . $r['product_name'] . '] uses BOM variant ' . $r['no_uniq_id']
+                    . ' based on the actual coil, while the SPK selected ' . implode(', ', $r['spk_uniq_ids']) . '.';
             }
         }
 
         return [
-            'is_all_available'   => empty($missing),
-            'missing_count'      => count($missing ?? []),
-            'missing_products'   => $missing,
-            'available_products' => $available,
+            'is_all_available' => empty($missing),
+            'missing_count'    => count($missing),
+            'missing_products' => $missing,
+            'messages'         => array_values(array_unique($messages)),
+            'warnings'         => array_values(array_unique($warnings)),
         ];
+    }
+
+    private function _costing_problem_message(array $r)
+    {
+        $product = 'Product [' . $r['product_name'] . ']';
+        if ($r['reason'] === 'coil_missing') {
+            return $product . ': select the source coil so the BOM variant can be determined.';
+        }
+        if ($r['reason'] === 'bom_missing') {
+            return $product . ': the material of coil ' . ($r['coil'] !== '' ? $r['coil'] : '-') . ' (' . $r['id_material']
+                . ') is not registered in the BOM of this product. Please complete the Product BOM.';
+        }
+        return $product . ': the Product Costing of BOM variant ' . $r['no_uniq_id']
+            . ' has not been updated. Please run Update Costing in the Costing Simulation module.';
     }
 
     /**
      * Hitung ulang HPP Laporan Produksi berstatus DRAFT dari Product Costing terkini.
      */
-    public function recalculate_draft_hpp($report_id)
+    public function recalculate_draft_hpp($report_id, $user_id = null)
     {
         $report = $this->get_report_full($report_id);
         if (!$report) {
-            throw new Exception('Production report not found.');
+            return ['status' => 0, 'message' => 'Production report not found.'];
+        }
+        if ((int) ($report['header']['status_draft'] ?? 0) !== 1) {
+            return ['status' => 0, 'message' => 'Only reports with status Draft can have their costing rate updated.'];
         }
 
-        if (empty($report['header']['status_draft']) || (int)$report['header']['status_draft'] !== 1) {
-            throw new Exception('Only reports with status Draft can have their costing rate updated.');
+        // $claims = null: data claim draft tidak disentuh saat hitung ulang.
+        $saved_id = $this->save_production_report(
+            $report['header'], $report['materials'], $report['items'], $report['scraps'], null, $report_id, $user_id
+        );
+        if (!$saved_id) {
+            return ['status' => 0, 'message' => $this->get_stock_out_error() ?: 'Failed to recalculate the draft HPP.'];
         }
 
-        $header    = $report['header'];
-        $materials = $report['materials'];
-        $items     = $report['items'];
-        $scraps    = $report['scraps'];
-
-        // Format ulang items dan scraps agar siap diproses ulang oleh save_report
-        foreach ($items as &$it) {
-            if (empty($it['product_lvl_4_id']) && !empty($it['id_product_lvl_4'])) {
-                $it['product_lvl_4_id'] = $it['id_product_lvl_4'];
-            }
-        }
-        unset($it);
-
-        $saved_id = $this->save_report($header, $materials, $items, $scraps, $report_id);
-        return $this->get_report_full($saved_id);
+        $check = $this->check_costing_availability_for_items(
+            $report['items'], $report['materials'], $report['header']['id_tr_spk_detail'] ?? null
+        );
+        return [
+            'status'   => 1,
+            'message'  => 'Costing rate updated successfully!',
+            'warnings' => array_merge($check['messages'], $check['warnings']),
+        ];
     }
 
     public function get_coils_by_source($source)
@@ -548,21 +669,7 @@ class Production_report_model extends CI_Model
             throw new RuntimeException('An SPK product reference is required.');
         }
 
-        // 1. Tentukan fallback Varian BOM dari SPK untuk Stok Bebas & KW2 (FR-48, FR-74)
-        $spk_prod_fallback = null;
-        $spk_uniq_fallback = null;
-        if (!empty($header_data['id_tr_spk_detail'])) {
-            $spk_d = $this->db->select('id_produk_fg, no_uniq_id')
-                ->where('id', $header_data['id_tr_spk_detail'])
-                ->get('tr_spk_material_detail')
-                ->row();
-            if ($spk_d) {
-                $spk_prod_fallback = $spk_d->id_produk_fg;
-                $spk_uniq_fallback = $spk_d->no_uniq_id;
-            }
-        }
-
-        // 2. Petakan Costbook (harga_beli) per Coil dari warehouse_stock_coil (fallback warehouse_stock)
+        // 1. Petakan Costbook (harga_beli) per Coil dari warehouse_stock_coil (fallback warehouse_stock)
         $coil_cb_map = [];
         $coils_db = [];
         foreach ($materials as &$material) {
@@ -647,6 +754,17 @@ class Production_report_model extends CI_Model
             unset($row);
         }
 
+        // 2. Tentukan varian BOM tiap item dari material coil aktual (FR-48, FR-74)
+        $items = is_array($items) ? $items : [];
+        $item_costings = $this->resolve_items_costing($items, $materials, $header_data['id_tr_spk_detail'] ?? null);
+        if ((int)($header_data['status_draft'] ?? 1) === 0) {
+            foreach ($item_costings as $costing) {
+                if (!$costing['is_available']) {
+                    throw new RuntimeException($this->_costing_problem_message($costing));
+                }
+            }
+        }
+
         // 3. Kalkulasi HPP Items (KW1, Stok Bebas, KW2) memakai Rp/Kg Hasil Costing varian BOM
         $total_cogm_material = 0;
         $total_cogm_mp       = 0;
@@ -659,8 +777,8 @@ class Production_report_model extends CI_Model
         $sum_inv_fg          = 0;
         $sum_loss_kw2        = 0;
         $gen_rates           = $this->get_general_rates();
-        if (!empty($items) && is_array($items)) {
-            foreach ($items as &$it) {
+        if (!empty($items)) {
+            foreach ($items as $idx => &$it) {
                 $coil_code = !empty($it['source_material_coil']) ? $it['source_material_coil'] : '';
                 $cb = isset($coil_cb_map[$coil_code]) ? $coil_cb_map[$coil_code] : $default_cb;
                 $it['costbook_rate'] = $cb;
@@ -668,13 +786,9 @@ class Production_report_model extends CI_Model
                 $berat_pcs = (float)$it['berat_per_pcs'];
                 $qty       = (int)$it['qty'];
 
-                // Tentukan produk & varian BOM untuk item ini
-                $prod_id = !empty($it['product_lvl_4_id']) ? $it['product_lvl_4_id'] : $spk_prod_fallback;
-                $uniq    = !empty($it['no_uniq_id']) ? $it['no_uniq_id'] : $spk_uniq_fallback;
-
-                // Ambil rate Hasil Costing varian BOM terpilih (FR-48)
-                $c_rates = $this->get_costing_rates_for_variant($prod_id, $uniq);
-                $it['no_uniq_id'] = $c_rates['no_uniq_id'];
+                // Rate Hasil Costing varian BOM sesuai coil aktual (FR-48)
+                $c_rates = $item_costings[$idx]['rates'];
+                $it['no_uniq_id'] = $item_costings[$idx]['no_uniq_id'];
 
                 $r_mp    = (float)$c_rates['man_power'];
                 $r_foh   = (float)$c_rates['foh'];
@@ -922,8 +1036,9 @@ class Production_report_model extends CI_Model
         }
 
         // 7b. Simpan Claim Material & Bukti Dokumen (FR-94, FR-98)
+        // $claims null = jangan sentuh claim yang ada (hitung ulang HPP draft)
         $existing_claims = [];
-        if (!empty($existing_report_id)) {
+        if (!empty($existing_report_id) && $claims !== null) {
             $ex_rows = $this->db->where('production_report_id', $report_id)->get('claim_material')->result_array();
             foreach ($ex_rows as $er) {
                 $key = $er['asal'] . ':' . trim((string) $er['no_coil_packing_list']);
