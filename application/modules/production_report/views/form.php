@@ -602,7 +602,7 @@
         <div class="pr-subhead">
           <div class="d-flex align-items-center gap-2">
             <h3 class="mb-0">KW 1 Product (from SPK)</h3>
-            <span class="badge bg-light text-secondary border small" id="kw1CountBadge">0 / 0 Rows</span>
+            <span class="badge bg-light text-secondary border small" id="kw1CountBadge">0 Rows</span>
           </div>
           <button type="button" class="btn btn-sm btn-outline-primary" data-add-fg="kw1"><i class="fa fa-plus me-1"></i> Add Produk KW 1</button>
         </div>
@@ -612,7 +612,7 @@
         <div class="pr-subhead mt-4">
           <div class="d-flex align-items-center gap-2">
             <h3 class="mb-0">Free Stock</h3>
-            <span class="badge bg-light text-secondary border small" id="bebasCountBadge">0 / 0 Rows</span>
+            <span class="badge bg-light text-secondary border small" id="bebasCountBadge">0 Rows</span>
           </div>
           <button type="button" class="btn btn-sm btn-outline-primary" data-add-fg="bebas"><i class="fa fa-plus me-1"></i> Add Stok Bebas</button>
         </div>
@@ -695,7 +695,7 @@
       <div class="pr-card-header">
         <div>
           <h2 class="pr-card-title"><span class="pr-card-num">5</span> Sisa Coil &amp; Hold Coil</h2>
-          <div class="pr-card-hint">Remaining Coil goes into the WIP Warehouse. Hold Coil rows go into the Material Claim section automatically (FR-98).</div>
+          <div class="pr-card-hint">Weight is filled automatically when a coil is selected: Nett Packing List − (KW 1 + Free Stock + KW 2) of that coil, and can still be edited. Remaining Coil goes into the WIP Warehouse. Hold Coil rows go into the Material Claim section automatically (FR-98).</div>
         </div>
       </div>
       <div class="pr-card-body">
@@ -1025,8 +1025,8 @@
       internal: [],
       supplier: []
     },
-    sisa: [], // { id, coil, berat }
-    hold: [], // { id, coil, berat }
+    sisa: [], // { id, coil, berat, manual } manual = berat diisi user, tidak dihitung otomatis
+    hold: [], // { id, coil, berat, manual }
     confirmations: [],
     claimIn: {}, // { [key]: { problem, alasan, bukti: [], coilCode, status } }
     availableCoils: {
@@ -1089,25 +1089,6 @@
     return null;
   }
 
-  function coilOptions(currentFgId, currentKind) {
-    var usedCoils = {};
-    if (currentFgId && currentKind) {
-      $.each(state.fg, function(i, f) {
-        // Hanya cek keunikan dalam grup/kategori yang sama (kw1 dengan sesama kw1, bebas dengan sesama bebas)
-        if (f.id !== currentFgId && f.kind === currentKind && f.coil) {
-          usedCoils[f.coil] = true;
-        }
-      });
-    }
-    var opts = '<option value="">— Select Used Baby Coil —</option>';
-    $.each(state.coils, function(i, c) {
-      if (c.code && !usedCoils[c.code]) {
-        opts += '<option value="' + c.code + '">' + c.code + ' · ' + c.material + '</option>';
-      }
-    });
-    return opts;
-  }
-
   function lineCoilOptions(currentLineId, currentKind) {
     var usedCoils = {};
     if (currentLineId && currentKind) {
@@ -1126,7 +1107,8 @@
     return opts;
   }
 
-  function kw2CoilOptions(currentKw2Id, currentType) {
+  // Satu coil boleh dipakai di beberapa baris KW 1, Stok Bebas, dan KW 2 (FR-09, FR-10, FR-11)
+  function outputCoilOptions() {
     var opts = '<option value="">— Select Used Baby Coil —</option>';
     $.each(state.coils, function(i, c) {
       if (c.code) {
@@ -1375,17 +1357,8 @@
   }
 
   function addKw1() {
-    var maxCoils = state.coils.length;
-    if (maxCoils === 0) {
+    if (state.coils.length === 0) {
       Swal.fire('Attention', 'Please add a Baby Coil in Material Source (Section 2) first.', 'warning');
-      return;
-    }
-
-    var currentKw1 = $.grep(state.fg, function(f) {
-      return f.kind === 'kw1';
-    }).length;
-    if (currentKw1 >= maxCoils) {
-      Swal.fire('Maximum Reached', 'KW 1 Product row count (' + currentKw1 + ') cannot exceed the number of coil materials (' + maxCoils + ' rows).', 'warning');
       return;
     }
 
@@ -1413,18 +1386,30 @@
     recalc();
   }
 
-  function addBebas() {
-    var maxCoils = state.coils.length;
-    if (maxCoils === 0) {
-      Swal.fire('Attention', 'Please add a Baby Coil in Material Source (Section 2) first.', 'warning');
-      return;
-    }
+  // Baris baru dengan produk dan coil yang sama; Qty dan berat diisi sendiri per baris (FR-09)
+  function copyKw1(id) {
+    var idx = state.fg.findIndex(function(f) {
+      return f.id === id;
+    });
+    if (idx < 0 || !state.fg[idx].coil) return;
 
-    var currentBebas = $.grep(state.fg, function(f) {
-      return f.kind === 'bebas';
-    }).length;
-    if (currentBebas >= maxCoils) {
-      Swal.fire('Maximum Reached', 'Free Stock row count (' + currentBebas + ') cannot exceed the number of coil materials (' + maxCoils + ' rows).', 'warning');
+    var copy = $.extend({}, state.fg[idx], {
+      id: uid(),
+      qty: 0,
+      total: 0,
+      perPcs: 0,
+      selisih: 0,
+      confirmedAt: null
+    });
+    state.fg.splice(idx + 1, 0, copy);
+    recalc();
+    renderFg();
+    $('[data-fg-qty="' + copy.id + '"]').focus();
+  }
+
+  function addBebas() {
+    if (state.coils.length === 0) {
+      Swal.fire('Attention', 'Please add a Baby Coil in Material Source (Section 2) first.', 'warning');
       return;
     }
 
@@ -1471,6 +1456,8 @@
 
     var delBtn = '<button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-del-fg="' + f.id + '" title="Delete Row">✕</button>';
 
+    var copyBtn = isBebas ? '' : '<button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" data-copy-fg="' + f.id + '"' + (f.coil ? '' : ' disabled') + ' title="Add a new row with the same baby coil"><i class="fa fa-copy me-1"></i> Copy Baby Coil</button>';
+
     var html = '';
     html += '<div class="fg-card" data-id="' + f.id + '">';
     html += '  <div class="fg-card-head">';
@@ -1478,7 +1465,7 @@
     html += '      ' + productHeader;
     html += '      <span class="confirm-badge ms-2" data-fg-confirm="' + f.id + '" ' + (confirmed ? '' : 'style="display:none"') + '>✓ Selisih Dikonfirmasi</span>';
     html += '    </div>';
-    html += '    ' + delBtn;
+    html += '    <div class="d-flex align-items-center gap-2">' + copyBtn + delBtn + '</div>';
     html += '  </div>';
     html += '  <div>';
     html += '    <div class="method-toggle mb-2">';
@@ -1490,7 +1477,7 @@
     html += '    <div class="row g-2 align-items-end mb-2">';
     html += '      <div class="col-md-3">';
     html += '        <label class="form-label small fw-semibold mb-1">Baby Coil Terpakai</label>';
-    html += '        <select data-fg-coil="' + f.id + '" data-kind="' + f.kind + '" class="form-select form-select-sm select2" style="width:100%">' + coilOptions(f.id, f.kind) + '</select>';
+    html += '        <select data-fg-coil="' + f.id + '" data-kind="' + f.kind + '" class="form-select form-select-sm select2" style="width:100%">' + outputCoilOptions() + '</select>';
     html += '      </div>';
     html += '      <div class="col-md-3">';
     html += '        <label class="form-label small fw-semibold mb-1">Qty (pcs)</label>';
@@ -1560,18 +1547,15 @@
     });
     $('#bebasList').html(bebasHtml);
 
-    var maxCoils = state.coils.length;
-    $('#kw1CountBadge').text(kw1.length + ' / ' + maxCoils + ' Row');
-    $('#bebasCountBadge').text(bebas.length + ' / ' + maxCoils + ' Row');
+    $('#kw1CountBadge').text(kw1.length + ' Rows');
+    $('#bebasCountBadge').text(bebas.length + ' Rows');
 
     if (kw1.length > 0) $('#fgEmpty').hide();
     else $('#fgEmpty').show();
     if (bebas.length > 0) $('#bebasEmpty').hide();
     else $('#bebasEmpty').show();
 
-    // Disable add buttons if max reached or coils = 0
-    $('[data-add-fg="kw1"]').prop('disabled', (maxCoils === 0 || kw1.length >= maxCoils));
-    $('[data-add-fg="bebas"]').prop('disabled', (maxCoils === 0 || bebas.length >= maxCoils));
+    $('[data-add-fg]').prop('disabled', state.coils.length === 0);
 
     // Restore values in select inputs
     $.each(state.fg, function(i, f) {
@@ -1678,7 +1662,7 @@
       html += '<tr data-id="' + r.id + '" data-type="' + type + '">';
       html += '  <td>' + (i + 1) + '</td>';
       html += '  <td><select data-kw2-product="' + r.id + '" class="form-select form-select-sm select2" style="width:100%">' + allProductOptions(r.productId) + '</select></td>';
-      html += '  <td><select data-kw2-coil="' + r.id + '" data-type="' + type + '" class="form-select form-select-sm select2" style="width:100%">' + kw2CoilOptions(r.id, type) + '</select></td>';
+      html += '  <td><select data-kw2-coil="' + r.id + '" data-type="' + type + '" class="form-select form-select-sm select2" style="width:100%">' + outputCoilOptions() + '</select></td>';
       html += '  <td class="num"><input type="number" min="0" step="0.01" data-kw2-size="' + r.id + '" class="form-control form-control-sm text-end" value="' + (r.size || '') + '"></td>';
       html += '  <td class="num"><input type="number" min="0" step="1" data-kw2-qty="' + r.id + '" class="form-control form-control-sm text-end" value="' + (r.qty || '') + '"></td>';
       html += '  <td class="num"><input type="number" min="0" step="0.01" data-kw2-total="' + r.id + '" class="form-control form-control-sm text-end" value="' + (r.total || '') + '"></td>';
@@ -1732,6 +1716,61 @@
     recalc();
   }
 
+  function otherLineKind(kind) {
+    return kind === 'sisa' ? 'hold' : 'sisa';
+  }
+
+  // Default FR-12/FR-13: Nett Packing List coil - (KW 1 + Stok Bebas + KW 2) dari coil yang sama.
+  // Bila coil juga ada di tabel lain (Sisa vs Hold), berat baris itu ikut dikurangkan agar tidak dobel;
+  // bila keduanya otomatis, baris yang dibuat lebih dulu mendapat sisanya.
+  function defaultLineWeight(kind, row) {
+    var weight = null;
+    $.each(state.coils, function(i, c) {
+      if (row.coil && c.code === row.coil) {
+        weight = getNum(c.nett);
+        return false;
+      }
+    });
+    if (weight === null) return 0;
+
+    $.each(state.fg.concat(state.kw2.internal, state.kw2.supplier), function(i, r) {
+      if (r.coil === row.coil) weight -= getNum(r.total);
+    });
+    $.each(state[otherLineKind(kind)], function(i, r) {
+      var isEarlier = getNum(r.id.substring(1)) < getNum(row.id.substring(1));
+      if (r.coil === row.coil && (r.manual || isEarlier)) weight -= getNum(r.berat);
+    });
+    return Math.max(0, Math.round(weight * 100) / 100);
+  }
+
+  function updateAutoLineWeights() {
+    var lines = [];
+    $.each(['sisa', 'hold'], function(i, kind) {
+      $.each(state[kind], function(j, r) {
+        if (!r.manual) lines.push({ kind: kind, row: r });
+      });
+    });
+    lines.sort(function(a, b) {
+      return getNum(a.row.id.substring(1)) - getNum(b.row.id.substring(1));
+    });
+    $.each(lines, function(i, l) {
+      l.row.berat = defaultLineWeight(l.kind, l.row);
+      $('[data-line-berat="' + l.row.id + '"]').val(l.row.coil ? l.row.berat : '');
+    });
+  }
+
+  // Draft: berat yang sama dengan default tetap otomatis, selain itu dianggap isian user.
+  function markRestoredLines() {
+    $.each(['sisa', 'hold'], function(i, kind) {
+      $.each(state[kind], function(j, r) {
+        var inOther = state[otherLineKind(kind)].some(function(o) {
+          return o.coil === r.coil;
+        });
+        r.manual = inOther || Math.abs(defaultLineWeight(kind, r) - r.berat) > 0.005;
+      });
+    });
+  }
+
   function renderLines(kind) {
     var tableId = '#' + kind + 'Table';
     var rows = state[kind];
@@ -1741,7 +1780,7 @@
     $.each(rows, function(i, r) {
       html += '<tr data-id="' + r.id + '" data-kind="' + kind + '">';
       html += '  <td><select data-line-coil="' + r.id + '" data-kind="' + kind + '" class="form-select form-select-sm select2" style="width:100%">' + lineCoilOptions(r.id, kind) + '</select></td>';
-      html += '  <td class="num"><input type="number" min="0" step="0.01" data-line-berat="' + r.id + '" data-kind="' + kind + '" class="form-control form-control-sm text-end" value="' + (r.berat || '') + '"></td>';
+      html += '  <td class="num"><input type="number" min="0" step="0.01" data-line-berat="' + r.id + '" data-kind="' + kind + '" class="form-control form-control-sm text-end" value="' + (r.berat || (r.coil ? 0 : '')) + '"></td>';
       html += '  <td class="text-center"><button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" data-del-line="' + r.id + '" data-kind="' + kind + '">✕</button></td>';
       html += '</tr>';
     });
@@ -1782,6 +1821,7 @@
     $.each(state.fg, function(i, f) {
       computeFg(f);
     });
+    updateAutoLineWeights();
 
     var fgKw1 = 0;
     var fgBebas = 0;
@@ -2791,6 +2831,12 @@
       addBebas();
     });
 
+    // Event: Copy Baby Coil (KW 1)
+    $(document).on('click', '[data-copy-fg]', function(e) {
+      e.preventDefault();
+      copyKw1($(this).attr('data-copy-fg'));
+    });
+
     // Event: Delete Stok Bebas
     $(document).on('click', '[data-del-fg]', function(e) {
       e.preventDefault();
@@ -2871,45 +2917,15 @@
 
     $(document).on('change', '[data-fg-coil]', function() {
       var id = $(this).attr('data-fg-coil');
-      var currentKind = $(this).attr('data-kind');
       var val = $(this).val();
-
-      // Cari baris saat ini jika currentKind belum terbaca dari atribut
-      if (!currentKind) {
-        $.each(state.fg, function(i, f) {
-          if (f.id === id) {
-            currentKind = f.kind;
-            return false;
-          }
-        });
-      }
-
-      // Validasi: hanya cek apakah sudah dipilih di sesama kategori (KW 1 vs KW 1, Stok Bebas vs Stok Bebas)
-      if (val) {
-        var already = false;
-        $.each(state.fg, function(i, f) {
-          if (f.id !== id && f.kind === currentKind && f.coil === val) {
-            already = true;
-            return false;
-          }
-        });
-        if (already) {
-          var labelKind = (currentKind === 'bebas') ? 'Free Stock' : 'KW 1 Product';
-          Swal.fire('Material Already Selected', 'Baby Coil "' + val + '" has already been selected in another ' + labelKind + ' row.', 'warning');
-          $(this).val('').trigger('change.select2');
-          return;
-        }
-      }
-
       $.each(state.fg, function(i, f) {
         if (f.id === id) {
           f.coil = val;
           return false;
         }
       });
-
-      // Re-render FG rows to update available coil options across other rows
       renderFg();
+      recalc();
     });
 
     $(document).on('change', '[data-fg-method]', function() {
@@ -2979,6 +2995,7 @@
           }
         });
       }
+      recalc();
     });
 
     function updateKw2RowCalc($tr, rowObj) {
@@ -3070,20 +3087,24 @@
       $.each(state[kind], function(i, r) {
         if (r.id === id) {
           r.coil = val;
+          r.manual = false; // coil baru: hitung ulang otomatis
           return false;
         }
       });
 
       renderLines(kind);
+      recalc();
     });
 
-    $(document).on('input change', '[data-line-berat]', function() {
+    $(document).on('input change', '[data-line-berat]', function(e) {
       var id = $(this).attr('data-line-berat');
       var kind = $(this).attr('data-kind');
       var val = getNum($(this).val());
       $.each(state[kind], function(i, r) {
         if (r.id === id) {
           r.berat = val;
+          // Dikosongkan lalu pindah field = kembali ke hitungan otomatis
+          r.manual = !(e.type === 'change' && e.target.value === '');
           return false;
         }
       });
@@ -3282,6 +3303,7 @@
         }
       });
 
+      markRestoredLines();
       renderLines('sisa');
       renderLines('hold');
     }

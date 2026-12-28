@@ -53,7 +53,7 @@
                 <?php foreach ($products as $idx => $product): ?>
                     <div class="card mb-4 border-secondary">
                         <div class="card-header bg-secondary text-white">
-                            <h6 class="mb-0 text-white fw-bold"><i class="fa fa-box me-2"></i> <?= htmlspecialchars($product['nm_produk_fg'] ?? 'Produk') ?></h6>
+                            <h6 class="mb-0 text-white fw-bold"><i class="fa fa-box me-2"></i> <?= htmlspecialchars($product['nm_produk_fg'] ?? 'Product') ?></h6>
                         </div>
                         <div class="card-body p-3">
                             <?php if (!empty($product['materials'])): ?>
@@ -65,7 +65,7 @@
                                                 <small class="text-muted d-block mt-1">(BOM Qty: <?= number_format($material['qty'] ?? 0, 2) ?> <?= htmlspecialchars($material['nm_unit'] ?? '') ?>)</small>
                                             </div>
                                             <div class="text-end">
-                                                <span class="badge bg-info text-dark">Stock Produksi: <?= number_format($material['stock_produksi'] ?? 0, 2) ?></span>
+                                                <span class="badge bg-info text-dark">Production Stock: <?= number_format($material['stock_produksi'] ?? 0, 2) ?></span>
                                             </div>
                                         </div>
 
@@ -178,7 +178,7 @@
                                 <th class="text-end">N.W.</th>
                                 <th class="text-end">G.W.</th>
                                 <th class="text-center">Status</th>
-                                <th class="text-center" width="6%">Aksi</th>
+                                <th class="text-center" width="6%">Action</th>
                             </tr>
                         </thead>
                         <tbody id="tbody-add-pack">
@@ -303,7 +303,7 @@ $(document).ready(function() {
         }
 
         Swal.fire({
-            title: 'Buat SPK Pack?',
+            title: 'Create SPK Pack?',
             html: confirmHtml || ('<p>' + confirmMsg + '</p>'),
             icon: 'question',
             showCancelButton: true,
@@ -529,7 +529,7 @@ $(document).ready(function() {
 
             var assignedSpkc = $(this).data('assigned-spkc');
             if (assignedSpkc) {
-                fromOtherSpk.push(item.pack_code + ' (dari ' + assignedSpkc + ')');
+                fromOtherSpk.push(item.pack_code + ' (from ' + assignedSpkc + ')');
             }
         });
 
@@ -541,7 +541,7 @@ $(document).ready(function() {
         // Jika ada pack dari SPK lain, tampilkan konfirmasi
         if (fromOtherSpk.length > 0) {
             Swal.fire({
-                title: 'Pindahkan Pack?',
+                title: 'Move Pack?',
                 html: '<p>The following packs will be <b>moved</b> from another SPK to this SPK:</p><ul style="text-align:left;font-size:13px;">' +
                     fromOtherSpk.map(function(p) { return '<li>' + p + '</li>'; }).join('') + '</ul>',
                 icon: 'question',

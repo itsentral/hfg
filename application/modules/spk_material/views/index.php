@@ -61,7 +61,7 @@ $ENABLE_VIEW   = has_permission('Spk_Material.View');
             <ul class="nav nav-pills mb-0 flex-wrap gap-1" id="spk-status-tabs" role="tablist">
                 <li class="nav-item" role="presentation">
                     <button class="nav-link active py-1 px-2 px-md-3 small fw-semibold" id="tab-waiting" data-status="waiting" type="button" role="tab">
-                        Menunggu Rilis <span class="badge bg-warning text-dark ms-1 rounded-pill" id="badge-count-waiting">0</span>
+                        Waiting for Release <span class="badge bg-warning text-dark ms-1 rounded-pill" id="badge-count-waiting">0</span>
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
@@ -71,7 +71,7 @@ $ENABLE_VIEW   = has_permission('Spk_Material.View');
                 </li>
                 <li class="nav-item" role="presentation">
                     <button class="nav-link py-1 px-2 px-md-3 small fw-semibold" id="tab-closed" data-status="closed" type="button" role="tab">
-                        Closed Produksi <span class="badge bg-dark ms-1 rounded-pill" id="badge-count-closed">0</span>
+                        Production Closed <span class="badge bg-dark ms-1 rounded-pill" id="badge-count-closed">0</span>
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
@@ -193,7 +193,7 @@ $ENABLE_VIEW   = has_permission('Spk_Material.View');
 
             Swal.fire({
                 titleText: 'Release SPK ' + spkNo + '?',
-                text: 'Once its status is Released, this SPK will be forwarded to the Warehouse (Request List) and a Production Report can be created.',
+                text: 'Once its status is Released, this SPK can no longer be edited and a Production Report can be created.',
                 icon: 'question',
                 showCancelButton: true,
                 confirmButtonColor: '#198754',

@@ -39,7 +39,7 @@ if (!empty($scan_pack_history)) {
             <div class="col-md-6">
                 <table class="table table-borderless table-sm mb-0">
                     <tr>
-                        <td width="35%" class="fw-bold">No. SPK</td>
+                        <td width="35%" class="fw-bold">SPK No.</td>
                         <td>: <span class="badge bg-dark fs-6"><?= htmlspecialchars((string) $spk['spk_no']) ?></span></td>
                     </tr>
                     <tr>
@@ -134,7 +134,7 @@ if (!empty($scan_pack_history)) {
     <div class="card-header d-flex justify-content-between align-items-center">
         <h6 class="mb-0">
             <i class="fa fa-qrcode text-primary me-1"></i>
-            Riwayat Scan Pack ke WRH. Production 2 (<?= count($scan_pack_history ?? []) ?> coil)
+            Pack Scan History to WRH. Production 2 (<?= count($scan_pack_history ?? []) ?> coil)
         </h6>
         <span class="badge bg-light text-dark border">Read-Only</span>
     </div>
@@ -144,9 +144,9 @@ if (!empty($scan_pack_history)) {
                 <thead class="table-light">
                     <tr>
                         <th width="5%" class="text-center">No</th>
-                        <th width="13%">No. Pack</th>
+                        <th width="13%">Pack No.</th>
                         <th>Material</th>
-                        <th width="14%">No. Coil</th>
+                        <th width="14%">Coil No.</th>
                         <th width="16%">Internal Code</th>
                         <th width="12%" class="text-end">Net Weight (Kg)</th>
                         <th width="15%">Waktu Scan</th>
@@ -157,7 +157,7 @@ if (!empty($scan_pack_history)) {
                     <?php if (empty($scan_pack_history)): ?>
                         <tr>
                             <td colspan="8" class="text-center text-muted py-3">
-                                Belum ada Pack yang di-scan ke WRH. Production 2 dengan No. Transaksi SPK ini.
+                                No packs have been scanned to WRH. Production 2 with this SPK Transaction No.
                             </td>
                         </tr>
                     <?php else: ?>
@@ -198,7 +198,7 @@ if (!empty($scan_pack_history)) {
 <div class="card mt-3">
     <div class="card-body d-flex justify-content-between align-items-center">
         <span class="text-muted small">
-            <i class="fa fa-info-circle me-1"></i> Dokumen SPK dapat dicetak untuk acuan persiapan material &amp; produksi.
+            <i class="fa fa-info-circle me-1"></i> The SPK document can be printed as a reference for material preparation &amp; production.
         </span>
         <a href="<?= site_url('spk_material/print_pdf') . '?spk_no=' . rawurlencode((string) $spk['spk_no']) . '&id=' . (int) $spk['id'] ?>" target="_blank" class="btn btn-secondary">
             <i class="fa fa-print me-1"></i> Print PDF
