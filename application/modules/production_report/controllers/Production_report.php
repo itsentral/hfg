@@ -99,7 +99,7 @@ class Production_report extends Admin_Controller
         if ($spk_header['status'] !== 'Released') {
             $this->session->set_flashdata('alert_data', [
                 'type' => 'warning',
-                'message' => 'SPK ' . htmlspecialchars((string) $spk_no) . ' masih berstatus "' . htmlspecialchars((string) $spk_header['status']) . '". Change the SPK status to Released in the Request List module first.'
+                'message' => 'SPK ' . htmlspecialchars((string) $spk_no) . ' still has status "' . htmlspecialchars((string) $spk_header['status']) . '". Release the SPK in the SPK Material module first.'
             ]);
             redirect('production_report');
             return;
@@ -227,7 +227,7 @@ class Production_report extends Admin_Controller
         if ($spk_header['status'] !== 'Released') {
             echo json_encode([
                 'status'  => 0,
-                'message' => 'SPK ' . $payload['spk_no'] . ' berstatus "' . $spk_header['status'] . '". The SPK status must be Released in the Request List before creating/saving a Production Report.'
+                'message' => 'SPK ' . $payload['spk_no'] . ' has status "' . $spk_header['status'] . '". The SPK must be Released in the SPK Material module before creating/saving a Production Report.'
             ]);
             exit;
         }

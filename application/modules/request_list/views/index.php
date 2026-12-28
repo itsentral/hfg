@@ -114,7 +114,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 <ul class="nav nav-pills mb-0 order-2 order-md-1 flex-wrap gap-1" id="spk-status-tabs" role="tablist">
                     <li class="nav-item" role="presentation">
                         <button class="nav-link active py-1 px-2 px-md-3 small fw-semibold" id="tab-waiting" data-status="waiting" type="button" role="tab">
-                            Menunggu Rilis <span class="badge bg-warning text-dark ms-1 rounded-pill" id="badge-count-waiting">0</span>
+                            Waiting for Release <span class="badge bg-warning text-dark ms-1 rounded-pill" id="badge-count-waiting">0</span>
                         </button>
                     </li>
                     <li class="nav-item" role="presentation">
@@ -124,21 +124,28 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                     </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link py-1 px-2 px-md-3 small fw-semibold" id="tab-closed" data-status="closed" type="button" role="tab">
-                            Closed Produksi <span class="badge bg-dark ms-1 rounded-pill" id="badge-count-closed">0</span>
+                            Production Closed <span class="badge bg-dark ms-1 rounded-pill" id="badge-count-closed">0</span>
                         </button>
                     </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link py-1 px-2 px-md-3 small fw-semibold" id="tab-all" data-status="all" type="button" role="tab">
-                            Semua SPK <span class="badge bg-secondary ms-1 rounded-pill" id="badge-count-all">0</span>
+                            All SPK <span class="badge bg-secondary ms-1 rounded-pill" id="badge-count-all">0</span>
                         </button>
                     </li>
+                    <?php if ($ENABLE_MANAGE): ?>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link py-1 px-2 px-md-3 small fw-semibold" id="tab-manual-pack" data-status="manual_pack" type="button" role="tab">
+                                <i class="fa fa-box-open me-1"></i> Select Pack Manually <span class="badge bg-info text-dark ms-1 rounded-pill" id="badge-count-manual-pack">0</span>
+                            </button>
+                        </li>
+                    <?php endif; ?>
                 </ul>
 
                 <?php if ($ENABLE_MANAGE): ?>
                     <!-- Compact Inline Scan No. Pack Bar (Paling atas di HP/Tablet, Kanan di Desktop) -->
                     <div class="input-group input-group-sm order-1 order-md-2 scan-bar-group">
                         <span class="input-group-text bg-light text-primary"><i class="fa fa-qrcode"></i></span>
-                        <input type="text" id="scan-pack-input" class="form-control fw-semibold" placeholder="Scan No. Pack / Kode Internal..." autocomplete="off" enterkeyhint="search">
+                        <input type="text" id="scan-pack-input" class="form-control fw-semibold" placeholder="Scan Pack No. / Internal Code..." autocomplete="off" enterkeyhint="search">
                         <button class="btn btn-primary fw-semibold" type="button" id="btn-submit-scan">
                             <i class="fa fa-search me-1"></i> Scan
                         </button>
@@ -156,7 +163,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 </div>
             <?php endif; ?>
 
-            <div class="table-responsive">
+            <div class="table-responsive" id="wrap-request-list">
                 <table id="table-request-list" class="table table-bordered table-striped align-middle" width="100%">
                     <thead>
                         <tr>
@@ -166,11 +173,38 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                             <th>Shift</th>
                             <th class="text-center">Status</th>
                             <th class="text-center">Product Count</th>
-                            <th width="24%" class="text-center">Aksi</th>
+                            <th width="24%" class="text-center">Action</th>
                         </tr>
                     </thead>
                 </table>
             </div>
+
+            <?php if ($ENABLE_MANAGE): ?>
+                <!-- Pilih Pack Manual: pack PRO yang siap dipindahkan ke PRT -->
+                <div id="wrap-manual-pack" style="display:none;">
+                    <p class="text-muted small mb-2">
+                        Packs in <strong>Production Warehouse (PRO)</strong> that have not been moved to PRT. Click <strong>Select</strong> to choose the SPK No.
+                    </p>
+                    <div class="table-responsive">
+                        <table id="table-manual-pack" class="table table-bordered table-striped table-hover table-sm align-middle" width="100%">
+                            <thead>
+                                <tr>
+                                    <th width="3%" class="text-center">No</th>
+                                    <th width="10%" class="text-center">Pack</th>
+                                    <th>Material</th>
+                                    <th>Internal Code</th>
+                                    <th width="5%" class="text-center">Roll</th>
+                                    <th width="9%" class="text-end">N.W. Total</th>
+                                    <th width="9%" class="text-end">N.W. Per Roll</th>
+                                    <th width="9%" class="text-end">G.W. Total</th>
+                                    <th width="9%" class="text-end">G.W. Per Roll</th>
+                                    <th width="8%" class="text-center">Action</th>
+                                </tr>
+                            </thead>
+                        </table>
+                    </div>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -181,7 +215,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
         <div class="modal-content">
             <div class="modal-header bg-primary text-white">
                 <h5 class="modal-title" id="modalScanPackSpkLabel">
-                    <i class="fa fa-box-open me-2"></i> Konfirmasi Scan Pack &amp; Pilih No. SPK
+                    <i class="fa fa-box-open me-2"></i> Confirm Pack Scan &amp; Select SPK No.
                 </h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -190,7 +224,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 <div class="alert alert-light border mb-3">
                     <div class="row g-2 align-items-center">
                         <div class="col-md-4">
-                            <small class="text-muted d-block">No. Pack</small>
+                            <small class="text-muted d-block">Pack No.</small>
                             <span class="badge bg-primary fs-6" id="modal-pack-code">-</span>
                         </div>
                         <div class="col-md-4">
@@ -213,7 +247,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                                 <tr>
                                     <th width="6%" class="text-center">No</th>
                                     <th>Material</th>
-                                    <th width="20%">No. Coil</th>
+                                    <th width="20%">Coil No.</th>
                                     <th width="22%">Internal Code</th>
                                     <th width="16%" class="text-end">Net Weight (Kg)</th>
                                 </tr>
@@ -226,7 +260,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 <!-- Pilih No. SPK Tujuan -->
                 <div class="mb-2">
                     <label for="select-spk-scan" class="form-label fw-bold">
-                        Pilih No. SPK Tujuan (Acuan No. Transaksi Kartu Material) <span class="text-danger">*</span>
+                        Select Destination SPK No. (Material Card Transaction No. Reference) <span class="text-danger">*</span>
                     </label>
                     <select id="select-spk-scan" class="form-select" style="width:100%;">
                         <option value="">-- Select SPK No. --</option>
@@ -487,6 +521,97 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             pageLength: 10
         });
 
+        // Tab Pilih Pack Manual (hanya ada bila user punya izin Manage)
+        var tableManualPack = null;
+        if ($('#table-manual-pack').length) {
+            var weightColumn = function(field) {
+                return {
+                    data: field,
+                    className: 'text-end',
+                    render: function(value) {
+                        return Number(value || 0).toLocaleString('id-ID', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2
+                        });
+                    }
+                };
+            };
+
+            tableManualPack = $('#table-manual-pack').DataTable({
+                processing: true,
+                serverSide: true,
+                searchDelay: 400,
+                autoWidth: false,
+                ajax: {
+                    url: BASE_URL + '/data_manual_pack',
+                    type: 'GET',
+                    dataSrc: function(json) {
+                        $('#badge-count-manual-pack').text(Number(json.recordsTotal || 0).toLocaleString('id-ID'));
+                        return json.data;
+                    }
+                },
+                columns: [{
+                        data: null,
+                        orderable: false,
+                        className: 'text-center',
+                        render: function(data, type, row, meta) {
+                            return meta.settings._iDisplayStart + meta.row + 1;
+                        }
+                    },
+                    {
+                        data: 'pack_code',
+                        className: 'text-center text-nowrap',
+                        render: function(value) {
+                            return '<span class="badge bg-primary">' + escHtml(value) + '</span>';
+                        }
+                    },
+                    {
+                        data: 'materials',
+                        orderable: false,
+                        render: function(materials) {
+                            return $.map(materials || [], function(m) {
+                                return '<div><b>' + escHtml(m.trade_name || '-') + '</b> <small class="text-muted">(' + escHtml(m.nm_material || '-') + ')</small></div>';
+                            }).join('') || '-';
+                        }
+                    },
+                    {
+                        data: 'kode_internal',
+                        orderable: false,
+                        render: function(codes) {
+                            return $.map(codes || [], function(code) {
+                                return '<div>' + escHtml(code) + '</div>';
+                            }).join('') || '-';
+                        }
+                    },
+                    {
+                        data: 'roll_count',
+                        className: 'text-center'
+                    },
+                    weightColumn('total_nw'),
+                    weightColumn('nw_per_roll'),
+                    weightColumn('total_gw'),
+                    weightColumn('gw_per_roll'),
+                    {
+                        data: 'pack_code',
+                        orderable: false,
+                        className: 'text-center',
+                        render: function(value) {
+                            return '<button type="button" class="btn btn-sm btn-success text-nowrap btn-pick-pack" data-pack="' + escAttr(value) + '" title="Select pack and choose the SPK No."><i class="fa fa-check me-1"></i> Select</button>';
+                        }
+                    }
+                ],
+                order: [
+                    [1, 'asc']
+                ],
+                pageLength: 10
+            });
+
+            $('#table-manual-pack').on('click', '.btn-pick-pack', function() {
+                unlockAudioPlayback();
+                processScanPack(String($(this).attr('data-pack')));
+            });
+        }
+
         function isDesktopKeyboardDevice() {
             return window.innerWidth >= 992 && !('ontouchstart' in window && navigator.maxTouchPoints > 0);
         }
@@ -496,7 +621,15 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             e.preventDefault();
             $('#spk-status-tabs button').removeClass('active');
             $(this).addClass('active');
-            currentStatusFilter = $(this).data('status');
+            var status = $(this).data('status');
+            var isManualPack = status === 'manual_pack';
+            $('#wrap-request-list').toggle(!isManualPack);
+            $('#wrap-manual-pack').toggle(isManualPack);
+            if (isManualPack) {
+                tableManualPack.ajax.reload(null, false);
+                return;
+            }
+            currentStatusFilter = status;
             tableRequestList.ajax.reload();
         });
 
@@ -564,7 +697,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             }
 
             Swal.fire({
-                title: 'Memeriksa Pack...',
+                title: 'Checking Pack...',
                 text: 'Validating Pack No. or Internal Code in WRH. Production 1 (PRO)...',
                 allowOutsideClick: false,
                 didOpen: function() {
@@ -669,7 +802,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             }
 
             var $btn = $(this);
-            $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin me-1"></i> Memproses...');
+            $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin me-1"></i> Processing...');
 
             $.ajax({
                 url: BASE_URL + '/confirm_scan_pack',
@@ -695,6 +828,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                             $('#badge-count-all').text(res.counts.all || 0);
                         }
                         tableRequestList.ajax.reload(null, false);
+                        if (tableManualPack) tableManualPack.ajax.reload(null, false);
                         Swal.fire({
                             icon: 'success',
                             title: 'Scan Successful',
@@ -735,7 +869,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             if (!isSecureOrigin && !navigator.mediaDevices) {
                 Swal.fire({
                     icon: 'warning',
-                    title: 'Akses Kamera Membutuhkan HTTPS',
+                    title: 'Camera Access Requires HTTPS',
                     text: 'Phone/tablet browsers block the camera on non-localhost HTTP connections. Use HTTPS or manual input / a Bluetooth scanner.'
                 });
                 return;
