@@ -107,15 +107,15 @@ class Request_list extends Admin_Controller
 
             $scan_count = (int) (isset($row['scanned_pack_count']) ? $row['scanned_pack_count'] : 0);
             $scan_info  = $scan_count > 0
-                ? ' <span class="badge bg-light text-primary border border-primary ms-1" title="Jumlah pack sudah di-scan ke PRT">' . $scan_count . ' Pack PRT</span>'
+                ? ' <span class="badge bg-light text-primary border border-primary ms-1" title="Number of packs scanned to PRT">' . $scan_count . ' Pack PRT</span>'
                 : '';
 
             $pr_badge = '';
             if (isset($row['pr_status_draft']) && $row['pr_status_draft'] !== null) {
                 if ((int) $row['pr_status_draft'] === 0) {
-                    $pr_badge = '<div class="mt-1"><span class="badge bg-dark border border-secondary text-white" title="Laporan Produksi Selesai (Final)"><i class="fa fa-check-circle text-success me-1"></i>PR Closed</span></div>';
+                    $pr_badge = '<div class="mt-1"><span class="badge bg-dark border border-secondary text-white" title="Production Report Completed (Final)"><i class="fa fa-check-circle text-success me-1"></i>PR Closed</span></div>';
                 } elseif ((int) $row['pr_status_draft'] === 1) {
-                    $pr_badge = '<div class="mt-1"><span class="badge bg-warning text-dark border border-secondary" title="Laporan Produksi Draft (Sedang Berjalan)"><i class="fa fa-cogs me-1"></i>PR In Progress</span></div>';
+                    $pr_badge = '<div class="mt-1"><span class="badge bg-warning text-dark border border-secondary" title="Production Report Draft (In Progress)"><i class="fa fa-cogs me-1"></i>PR In Progress</span></div>';
                 }
             }
 
@@ -175,7 +175,7 @@ class Request_list extends Admin_Controller
         $detail = $this->Request_list_model->get_spk_detail_for_view($spk_no, $id_spk ?: null);
 
         if (!$detail) {
-            $this->session->set_flashdata('error', 'SPK ' . htmlspecialchars((string) $spk_no) . ' tidak ditemukan.');
+            $this->session->set_flashdata('error', 'SPK ' . htmlspecialchars((string) $spk_no) . ' not found.');
             redirect('request_list');
             return;
         }
@@ -845,7 +845,7 @@ class Request_list extends Admin_Controller
 
         return $this->_json(array(
             'status' => 1,
-            'message' => 'Pack ' . $pack_code . ' berhasil dihapus.' . ($spk_deleted ? ' SPK Pack deleted because there are no packs left.' : ''),
+            'message' => 'Pack ' . $pack_code . ' deleted successfully.' . ($spk_deleted ? ' SPK Pack deleted because there are no packs left.' : ''),
             'spk_deleted' => $spk_deleted
         ));
     }
@@ -923,7 +923,7 @@ class Request_list extends Admin_Controller
         }
         $this->db->trans_commit();
 
-        return $this->_json(array('status' => 1, 'message' => $inserted . ' coils dari ' . count($packs ?? []) . ' packs added successfully.'));
+        return $this->_json(array('status' => 1, 'message' => $inserted . ' coils from ' . count($packs ?? []) . ' packs added successfully.'));
     }
 
     public function scan_pack()
@@ -1068,7 +1068,7 @@ class Request_list extends Admin_Controller
 
         $this->db->trans_commit();
 
-        write_log('Request List', 'Edit', 'Konfirmasi material ' . $request['spk_coil_no'], [
+        write_log('Request List', 'Edit', 'Material confirmed: ' . $request['spk_coil_no'], [
             'old' => $locked_request,
             'new' => array_merge($locked_request, ['status' => 'Material Confirmed']),
             'detail_changes' => $this->Request_list_model->get_stock_move_changes(),
@@ -1155,7 +1155,7 @@ class Request_list extends Admin_Controller
                     'keterangan'  => substr((string) $res['message'], 0, 500),
                 ));
             }
-            write_log('Request List', 'Scan Pack', 'Scan Pack ditolak (' . $pack_code . '): ' . $res['message'], array('pack_code' => $pack_code), null, 0);
+            write_log('Request List', 'Scan Pack', 'Pack scan rejected (' . $pack_code . '): ' . $res['message'], array('pack_code' => $pack_code), null, 0);
             return $this->_json(array('status' => 0, 'message' => $res['message']));
         }
 
@@ -1165,6 +1165,33 @@ class Request_list extends Admin_Controller
             'coils'    => $res['coils'],
             'spk_list' => $res['spk_list'],
         ));
+    }
+
+    // DataTables server-side untuk tab "Pilih Pack Manual"
+    public function data_manual_pack()
+    {
+        $this->auth->restrict($this->managePermission);
+
+        $search = $this->input->get('search');
+        $order  = $this->input->get('order');
+        $length = (int) $this->input->get('length');
+
+        $col_map = [4 => 'roll_count', 5 => 'total_nw', 6 => 'nw_per_roll', 7 => 'total_gw', 8 => 'gw_per_roll'];
+
+        $res = $this->Request_list_model->get_manual_pack_list(
+            is_array($search) ? (string) ($search['value'] ?? '') : '',
+            (int) $this->input->get('start'),
+            $length > 0 ? min($length, 100) : 10,
+            $col_map[(int) ($order[0]['column'] ?? 1)] ?? 'pack_code',
+            (string) ($order[0]['dir'] ?? 'asc')
+        );
+
+        return $this->_json([
+            'draw'            => (int) $this->input->get('draw'),
+            'recordsTotal'    => $res['total'],
+            'recordsFiltered' => $res['filtered'],
+            'data'            => $res['rows'],
+        ]);
     }
 
     public function confirm_scan_pack()
@@ -1179,7 +1206,7 @@ class Request_list extends Admin_Controller
         $res = $this->Request_list_model->confirm_scan_pack_to_prt($pack_code, $spk_no, $this->id_user, $id_spk);
 
         if (empty($res['status'])) {
-            write_log('Request List', 'Scan Pack', 'Konfirmasi Scan Pack gagal (' . $pack_code . ' -> ' . $spk_no . '): ' . $res['message'], array(
+            write_log('Request List', 'Scan Pack', 'Pack scan confirmation failed (' . $pack_code . ' -> ' . $spk_no . '): ' . $res['message'], array(
                 'pack_code' => $pack_code,
                 'spk_no'    => $spk_no,
             ), null, 0);

@@ -124,6 +124,11 @@ mock-up sheet with explicit input/database/formula concepts per column.
     Pada Request List, scan No. Pack atau Kode Internal mencari pack aktif dari PRO;
     konfirmasi memindahkan seluruh coil dalam pack ke PRT. Warehouse index menampilkan daftar
     Kode Internal (`kode_internal`) per pack di tab Production, Slitting, dan History Per Days.
+    Penyesuaian user 2026-12-28 (`input/2026-12-28-request-list-pilih-pack-manual/notes.md`): tab **Select Pack Manually**
+    pada Request List menampilkan pack aktif di PRO yang siap dipindahkan, dengan kolom yang sama seperti tab Production
+    Warehouse. Tombol **Select** (satu pack per klik) membuka modal Confirm Pack Scan & Select SPK No. dan memindahkan
+    pack PRO ke PRT; proses Unpack Coil tidak berubah. Pilihan No. SPK memuat SPK aktif termasuk Released, kecuali
+    yang Production Report-nya sudah final (Closed).
 - **KW 2 Internal/Supplier, Scrap 7-kategori, breakdown HPP granular, dimensi mesin & employee —
   RESOLVED 2026-09-22.** `input/Rev.1 erd.drawio produksi.drawio` mengonfirmasi field-level baru
   yang belum tercatat di FR/NFR sebelumnya (lihat FR-26 s.d. FR-30 baru di bawah): split field KW
@@ -215,10 +220,13 @@ Setiap FR nantinya di-decompose jadi satu atau lebih UC (Route 1/2) saat masuk
   _Diubah 2026-10-07: **Berat Standard/pcs** tidak lagi kolom di database produk, melainkan hasil
   perhitungan = Berat/Meter varian BOM yang dipilih × Panjang produk (FR-37, FR-46); nilainya
   tersimpan ke `berat_standard` pada item laporan. FR-10 mengikuti._
+  **Ditambahkan 2026-12-28:** satu baby coil boleh dipakai di beberapa baris dengan berat berbeda. Tombol **Copy Baby Coil** pada
+  baris KW 1 menambah baris baru dengan produk dan coil yang sama; Qty dan berat dikosongkan. Jumlah baris tidak dibatasi jumlah coil.
 - **FR-10** — Admin Produksi dapat mencatat Stok Bebas untuk sisa coil yang dijadikan produk di
   luar SPK (bukan hasil SPK yang sedang berjalan), dengan alur input yang identik dengan FR-09
   (pilihan Master Product, baby coil sumber, dua pilihan input berat, %Selisih, popup toleransi).
-  _(sheet, baris 52–62)_
+  _(sheet, baris 52–62)_ **Ditambahkan 2026-12-28:** Stok Bebas boleh lebih dari satu baris, termasuk dengan coil yang sama, dan
+  tidak dibatasi jumlah coil.
 
 ### Input hasil produksi — FG KW2
 
@@ -236,6 +244,10 @@ Setiap FR nantinya di-decompose jadi satu atau lebih UC (Route 1/2) saat masuk
   dan input berat sisa satu baby coil tersebut.
 - **FR-13** — Admin Produksi mencatat Total Berat Hold Coil: pilih baby coil (bisa lebih dari
   satu) dan input berat yang di-hold per baby coil.
+  **Berat default FR-12 dan FR-13 (ditambahkan 2026-12-28; `input/2026-12-28-laporan-produksi-copy-coil-sisa-otomatis/notes.md`):**
+  saat coil dipilih, berat terisi otomatis = Nett Packing List coil − (Total Berat KW 1 + Stok Bebas + KW 2 dari coil itu), minimal 0,
+  dan **masih dapat diedit**. Nilai mengikuti perubahan berat output sampai user mengeditnya. Bila coil yang sama ada di Sisa Coil dan
+  Hold Coil, berat baris lainnya ikut dikurangkan. Scrap tidak dikurangkan _(penafsiran agen, menunggu konfirmasi user)_.
 - **FR-14** — Admin Produksi mencatat Komponen Scrap dalam dua kelompok: (a) Wrapping dan
   Potongan Pisau, masing-masing hanya input Qty; (b) Reject Material Plat, dengan Qty dan
   Keterangan free text. Sistem menjumlahkan Total Semua Scrap dari seluruh komponen.

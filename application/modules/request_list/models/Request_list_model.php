@@ -262,7 +262,7 @@ class Request_list_model extends BF_Model
             return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is already in warehouse WRH Production 2 (PRT).'];
         }
         if ($pack_kd !== 'PRO') {
-            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is in warehouse ' . ($pack_kd ?: '-') . '. Scan hanya menerima pack dari gudang PRO (WRH Production 1).'];
+            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is in warehouse ' . ($pack_kd ?: '-') . '. Only packs from the PRO warehouse (WRH Production 1) can be scanned.'];
         }
 
         $coils = $this->db->query(
@@ -290,10 +290,10 @@ class Request_list_model extends BF_Model
                 return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' already has coils in WRH Production 2 (PRT).'];
             }
             if ($coil_kd !== 'PRO') {
-                return ['status' => false, 'message' => 'Coil ' . $c['no_coil'] . ' in pack ' . $pack['pack_code'] . ' is in warehouse ' . ($coil_kd ?: '-') . ' (scan hanya menerima PRO).'];
+                return ['status' => false, 'message' => 'Coil ' . $c['no_coil'] . ' in pack ' . $pack['pack_code'] . ' is in warehouse ' . ($coil_kd ?: '-') . ' (only PRO is accepted).'];
             }
             if (in_array($sp, ['unpacked', 'consumed', 'wip', 'on_hold', 'finish_good'], true)) {
-                return ['status' => false, 'message' => 'Coil ' . $c['no_coil'] . ' in pack ' . $pack['pack_code'] . ' berstatus "' . $sp . '" and cannot be moved.'];
+                return ['status' => false, 'message' => 'Coil ' . $c['no_coil'] . ' in pack ' . $pack['pack_code'] . ' has status "' . $sp . '" and cannot be moved.'];
             }
 
             $total_net   += (float) $c['net_weight'];
@@ -321,6 +321,85 @@ class Request_list_model extends BF_Model
             'coils'    => $eligible_coils,
             'spk_list' => $spk_list,
         ];
+    }
+
+    /**
+     * Daftar pack untuk tab "Pilih Pack Manual": pack aktif di PRO yang lolos aturan check_pack_for_scan().
+     *
+     * @return array ['total' => int, 'filtered' => int, 'rows' => array]
+     */
+    public function get_manual_pack_list($search, $start, $length, $order_by = 'pack_code', $order_dir = 'ASC')
+    {
+        $this->load->helper('pack_code');
+
+        $order_dir = strcasecmp((string) $order_dir, 'DESC') === 0 ? 'DESC' : 'ASC';
+        $sortable  = ['roll_count', 'total_nw', 'nw_per_roll', 'total_gw', 'gw_per_roll'];
+        $order_sql = in_array($order_by, $sortable, true)
+            ? $order_by . ' ' . $order_dir . ', wp.id ASC'
+            : pack_code_order_sql($order_dir);
+
+        $from = "FROM warehouse_pack wp
+                 JOIN warehouse_stock_coil wsc ON wsc.id_pack = wp.id AND wsc.status = 1
+                 WHERE wp.status = 1 AND UPPER(TRIM(wp.kd_gudang)) = 'PRO'
+                 GROUP BY wp.id
+                 HAVING SUM(
+                     UPPER(TRIM(COALESCE(wsc.kd_gudang, ''))) <> 'PRO'
+                     OR TRIM(COALESCE(wsc.status_proses, '')) IN ('in_transit', 'unpacked', 'consumed', 'wip', 'on_hold', 'finish_good')
+                 ) = 0";
+
+        $total = (int) $this->db->query("SELECT COUNT(*) AS n FROM (SELECT wp.id {$from}) t")->row()->n;
+
+        $search   = trim((string) $search);
+        $filtered = $total;
+        if ($search !== '') {
+            $like  = "LIKE '%" . $this->db->escape_like_str($search) . "%' ESCAPE '!'";
+            $from .= " AND SUM(wp.pack_code {$like}
+                         OR COALESCE(wsc.id_material, '') {$like}
+                         OR COALESCE(wsc.nm_material, '') {$like}
+                         OR COALESCE(wsc.trade_name, '') {$like}
+                         OR COALESCE(wsc.no_coil, '') {$like}
+                         OR COALESCE(wsc.kode_internal, '') {$like}) > 0";
+            $filtered = (int) $this->db->query("SELECT COUNT(*) AS n FROM (SELECT wp.id {$from}) t")->row()->n;
+        }
+
+        $rows = $this->db->query(
+            "SELECT wp.id AS id_pack, wp.pack_code,
+                    COUNT(wsc.id) AS roll_count,
+                    SUM(wsc.net_weight) AS total_nw,
+                    AVG(wsc.net_weight) AS nw_per_roll,
+                    SUM(wsc.gross_weight) AS total_gw,
+                    AVG(wsc.gross_weight) AS gw_per_roll
+             {$from}
+             ORDER BY {$order_sql}
+             LIMIT " . max(0, (int) $start) . ', ' . max(1, (int) $length)
+        )->result_array();
+
+        if ($rows) {
+            $coils = $this->db->select('id_pack, trade_name, nm_material, kode_internal')
+                ->from('warehouse_stock_coil')
+                ->where('status', 1)
+                ->where_in('id_pack', array_column($rows, 'id_pack'))
+                ->order_by('kode_internal', 'ASC')
+                ->get()->result_array();
+
+            $materials = [];
+            $codes     = [];
+            foreach ($coils as $coil) {
+                $material = ['trade_name' => trim((string) $coil['trade_name']), 'nm_material' => trim((string) $coil['nm_material'])];
+                $materials[$coil['id_pack']][implode('|', $material)] = $material;
+                $code = trim((string) $coil['kode_internal']);
+                if ($code !== '') {
+                    $codes[$coil['id_pack']]['c' . $code] = $code;
+                }
+            }
+            foreach ($rows as &$row) {
+                $row['materials']     = array_values($materials[$row['id_pack']] ?? []);
+                $row['kode_internal'] = array_values($codes[$row['id_pack']] ?? []);
+            }
+            unset($row);
+        }
+
+        return ['total' => $total, 'filtered' => $filtered, 'rows' => $rows];
     }
 
     /**
@@ -353,7 +432,7 @@ class Request_list_model extends BF_Model
 
         if (!$spk) {
             $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'No. SPK "' . $spk_no . '" tidak ditemukan.'];
+            return ['status' => false, 'message' => 'SPK No. "' . $spk_no . '" not found.'];
         }
         $id_spk = (int) $spk['id'];
 
@@ -378,7 +457,7 @@ class Request_list_model extends BF_Model
 
         if (!$pack) {
             $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'No. Pack "' . $pack_code . '" not found or inactive.'];
+            return ['status' => false, 'message' => 'Pack No. "' . $pack_code . '" not found or inactive.'];
         }
 
         $pack_kd = strtoupper(trim((string) $pack['kd_gudang']));
@@ -388,7 +467,7 @@ class Request_list_model extends BF_Model
         }
         if ($pack_kd !== 'PRO') {
             $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is in warehouse ' . ($pack_kd ?: '-') . ' (hanya menerima PRO).'];
+            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is in warehouse ' . ($pack_kd ?: '-') . ' (only PRO is accepted).'];
         }
 
         $coils = $this->db->query(
@@ -449,7 +528,7 @@ class Request_list_model extends BF_Model
 
         return [
             'status'      => true,
-            'message'     => 'Pack ' . $pack['pack_code'] . ' (' . count($moved_coils ?? []) . ' coil, ' . number_format((float) $total_weight, 2, '.', ',') . ' Kg) berhasil dipindahkan ke WRH Production 2 (PRT) untuk transaksi ' . $spk_no . '.',
+            'message'     => 'Pack ' . $pack['pack_code'] . ' (' . count($moved_coils ?? []) . ' coil, ' . number_format((float) $total_weight, 2, '.', ',') . ' Kg) was moved to WRH Production 2 (PRT) for transaction ' . $spk_no . '.',
             'pack_code'   => $pack['pack_code'],
             'spk_no'      => $spk_no,
             'coil_count'  => count($moved_coils ?? []),
@@ -484,7 +563,7 @@ class Request_list_model extends BF_Model
 
         if (!$old) {
             $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'SPK "' . $spk_no . '" tidak ditemukan.'];
+            return ['status' => false, 'message' => 'SPK "' . $spk_no . '" not found.'];
         }
 
         if ($old['status'] === 'Released') {
@@ -1484,7 +1563,7 @@ class Request_list_model extends BF_Model
             return array('status' => false, 'message' => 'Failed to delete SPK Coil.');
         }
 
-        return array('status' => true, 'message' => 'SPK Coil ' . $header['spk_coil_no'] . ' berhasil dihapus.', 'spk_no' => $spk_no);
+        return array('status' => true, 'message' => 'SPK Coil ' . $header['spk_coil_no'] . ' deleted successfully.', 'spk_no' => $spk_no);
     }
 
     /**

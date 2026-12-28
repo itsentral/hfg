@@ -42,6 +42,13 @@ One `-` bullet per event, newest first:
 | `[TODO]` | Something was deliberately deferred, and what would settle it |
 
 ---
+- **2026-12-28** `[DECISION]` **Request List: tab Pilih Pack Manual; SPK Released tetap dapat dipilih.**
+  Keputusan user. Memindahkan pack PRO ke PRT tanpa scan, memakai modal dan validasi scan yang sama. Aturan pilihan SPK sudah
+  sesuai di kode (dikunci dengan `request_list/tests/ManualPackListTest.php`). Teks Release di SPK Material dan Production Report
+  dibetulkan. `[TODO]` mockup `ui-mockup/wh-pages2.js` belum disesuaikan.
+- **2026-12-28** `[DECISION]` **Laporan Produksi: copy baby coil, berat Sisa/Hold otomatis, Stok Bebas lebih dari satu.**
+  Permintaan user. FR-09, FR-10, FR-12, FR-13 direvisi; form `production_report` disesuaikan dan perilakunya diuji di jsdom.
+  `[TODO]` konfirmasi apakah scrap ikut dikurangkan; mockup `ui-mockup/app.js` belum disesuaikan.
 - **2026-12-23** `[DECISION][FEAT-08]` **Varian BOM item Laporan Produksi mengikuti coil aktual.** Submit SPK TEST ditolak
   untuk Stok Bebas SPANDECK 5 Mtr karena aturan 2026-10-26 memakai varian SPK pertama (milik produk 6 Mtr). User menyetujui
   varian = baris BOM produk item yang materialnya sama dengan coil sumber, untuk KW 1, Stok Bebas, KW 2. Ditolak: tetap
