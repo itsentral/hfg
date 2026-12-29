@@ -68,10 +68,6 @@ if (!empty($scan_pack_history)) {
                         <td class="fw-bold">Created By</td>
                         <td>: <?= htmlspecialchars(!empty($spk['created_by_name']) ? $spk['created_by_name'] : $spk['created_by']) ?></td>
                     </tr>
-                    <tr>
-                        <td class="fw-bold">Notes</td>
-                        <td>: <?= nl2br(htmlspecialchars($spk['catatan'] ?: '-')) ?></td>
-                    </tr>
                 </table>
             </div>
         </div>
@@ -109,6 +105,10 @@ if (!empty($scan_pack_history)) {
                                         <span class="badge bg-info text-dark ms-1">Varian <?= number_format((float) $d['thickness'], 2) ?> mm</span>
                                     <?php elseif (!empty($d['no_uniq_id'])): ?>
                                         <span class="badge bg-light text-secondary border ms-1"><?= htmlspecialchars((string) $d['no_uniq_id']) ?></span>
+                                    <?php endif; ?>
+                                    <?php $product_notes = trim((string) ($d['notes'] ?? '')); ?>
+                                    <?php if ($product_notes !== ''): ?>
+                                        <div class="small text-muted mt-1" style="white-space:pre-wrap;overflow-wrap:anywhere">Notes: <?= htmlspecialchars($product_notes) ?></div>
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-end"><?= number_format((int) $d['target_qty'], 0, ',', '.') ?></td>

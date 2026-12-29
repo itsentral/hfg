@@ -42,6 +42,12 @@ One `-` bullet per event, newest first:
 | `[TODO]` | Something was deliberately deferred, and what would settle it |
 
 ---
+- **2026-12-29** `[DECISION]` **Notes header SPK dihapus dari tampilan dan penyimpanan.** Permintaan user; Notes kini per produk
+  (`tr_spk_material_detail.notes`). Kolom `tr_spk_material_header.catatan` tidak di-drop karena masih memuat data lama.
+- **2026-12-29** `[DECISION]` **Jurnal Laporan Produksi: kredit COGM setelah dikurangi KW 2, pembulatan diserap COGM Material.**
+  Submit SPK 2912/2026 ditolak karena jurnal selisih Rp2.394 (Loss KW 2 20%). Disetujui user. Ditolak: pembulatan ke akun Selisih
+  Stock Audit. FR-24 direvisi; diuji dengan `production_report/tests/ProductionJournalTest.php`. `[TODO]` Submit laporan dengan
+  Hold Coil setelah claim diputuskan (form masih mengunci selama baris Hold ada), ditunda user; mockup `ui-mockup/hpp.js` belum disesuaikan.
 - **2026-12-29** `[DECISION]` **Request List: pindahkan banyak pack sekaligus lewat checklist.**
   Disetujui user: satu SPK per proses, semua berhasil atau tidak sama sekali, maksimal 50 pack. Scan dan checklist memakai
   fungsi pemindahan yang sama. Diuji dengan `request_list/tests/ManualPackListTest.php`. `[TODO]` mockup belum disesuaikan.

@@ -134,7 +134,6 @@ class Spk_material extends Admin_Controller
         $due_date   = $this->input->post('due_date');
         $shift_ids  = $this->input->post('shift_ids');
         $shift_names = $this->input->post('shift_names');
-        $catatan    = $this->input->post('catatan');
         $products   = $this->input->post('products');
         $postedSpkNo = $this->input->post('spk_no');
         $spk_no     = is_string($postedSpkNo) ? trim($postedSpkNo) : '';
@@ -287,10 +286,6 @@ class Spk_material extends Admin_Controller
                 'updated_by'   => $this->id_user,
                 'updated_at'   => $this->datetime,
             ];
-            // Forms no longer send header notes. Retain legacy notes on an omitted field.
-            if ($catatan !== null) {
-                $headerUpdate['catatan'] = $catatan;
-            }
 
             $referenceChanges = [];
             $dbDebug = $this->db->db_debug;
@@ -331,7 +326,6 @@ class Spk_material extends Admin_Controller
                 'shift_names' => $shift_names,
                 'target_qty'   => $total_target_qty,
                 'total_weight' => $total_weight_header,
-                'catatan'     => $catatan,
                 'status'      => 'Material Requested',
                 'is_delete'   => 0,
                 'created_by'  => $this->id_user,

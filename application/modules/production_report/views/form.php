@@ -118,7 +118,7 @@
     margin-bottom: 20px;
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 16px 24px;
   }
 
@@ -497,11 +497,20 @@
             <span class="meta-label">Total Target Qty</span>
             <span class="meta-value text-primary"><?= number_format(!empty($spk['target_qty']) ? $spk['target_qty'] : (!empty($spk['total_target_qty']) ? $spk['total_target_qty'] : 0), 0, ',', '.'); ?> pcs</span>
           </div>
-          <div class="meta-item">
-            <span class="meta-label">SPK Notes</span>
-            <span class="meta-value text-muted"><?= !empty($spk['catatan']) ? htmlspecialchars((string) $spk['catatan']) : '-'; ?></span>
-          </div>
         </div>
+
+        <?php $noted_products = array_filter($spk_products, function ($p) { return trim((string) ($p['notes'] ?? '')) !== ''; }); ?>
+        <?php if ($noted_products): ?>
+          <div class="border rounded p-3 mb-3" id="spkProductNotes">
+            <div class="meta-label mb-2">Product Notes</div>
+            <?php foreach ($noted_products as $p): ?>
+              <div class="small mb-2">
+                <strong><?= htmlspecialchars((string) $p['nm_produk_fg']); ?></strong>
+                <div style="white-space:pre-wrap;overflow-wrap:anywhere"><?= htmlspecialchars(trim((string) $p['notes'])); ?></div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php endif; ?>
 
         <div class="row g-3">
           <div class="col-md-3">

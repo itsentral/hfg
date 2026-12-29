@@ -529,14 +529,6 @@
         }
       },
       {
-        headerName: "SPK Notes",
-        field: "catatan",
-        width: 180,
-        cellRenderer: function(params) {
-          return params.value ? '<small class="text-muted">' + params.value + '</small>' : '<span class="text-muted">-</span>';
-        }
-      },
-      {
         headerName: "Aksi",
         field: "action",
         width: 270,
