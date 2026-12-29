@@ -42,6 +42,9 @@ One `-` bullet per event, newest first:
 | `[TODO]` | Something was deliberately deferred, and what would settle it |
 
 ---
+- **2026-12-29** `[DECISION]` **Request List: pindahkan banyak pack sekaligus lewat checklist.**
+  Disetujui user: satu SPK per proses, semua berhasil atau tidak sama sekali, maksimal 50 pack. Scan dan checklist memakai
+  fungsi pemindahan yang sama. Diuji dengan `request_list/tests/ManualPackListTest.php`. `[TODO]` mockup belum disesuaikan.
 - **2026-12-28** `[DECISION]` **Request List: tab Pilih Pack Manual; SPK Released tetap dapat dipilih.**
   Keputusan user. Memindahkan pack PRO ke PRT tanpa scan, memakai modal dan validasi scan yang sama. Aturan pilihan SPK sudah
   sesuai di kode (dikunci dengan `request_list/tests/ManualPackListTest.php`). Teks Release di SPK Material dan Production Report

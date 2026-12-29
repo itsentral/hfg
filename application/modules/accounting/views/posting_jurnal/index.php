@@ -170,7 +170,8 @@ $(function () {
 			text: 'Debet/kredit akun periode ini dihitung ulang dari jurnal, lalu saldo akhir dibawa ke saldo awal periode berikutnya.',
 			type: 'warning', showCancelButton: true, confirmButtonText: 'Ya, posting', cancelButtonText: 'Batal',
 			closeOnConfirm: false, showLoaderOnConfirm: true
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(URL.post, { kdcab: KDCAB, periode: PERIODE }, null, 'json').done(function (res) {
 				if (res.ok) {
 					var msg = 'Periode ' + res.periode + ' diposting. Saldo dibawa ke ' + res.next + '.';
@@ -190,7 +191,8 @@ $(function () {
 			title: 'Unposting periode ' + PERIODE + '?',
 			text: 'Debet/kredit semua akun periode ini dikosongkan. Saldo awal periode berikutnya tidak diubah.',
 			type: 'warning', showCancelButton: true, confirmButtonColor: '#d33', confirmButtonText: 'Ya, unposting', cancelButtonText: 'Batal', closeOnConfirm: false
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(URL.unpost, { kdcab: KDCAB, periode: PERIODE }, null, 'json').done(function (res) {
 				swal({ title: res.ok ? 'Berhasil' : 'Gagal', text: res.ok ? 'Unposting periode ' + res.periode + ' selesai.' : res.message, type: res.ok ? 'success' : 'error' },
 					function () { if (res.ok) { location.reload(); } });

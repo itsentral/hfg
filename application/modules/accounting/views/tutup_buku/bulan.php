@@ -72,7 +72,8 @@ $(function () {
 			text: 'Periode ' + PERIODE + ' akan diposting ulang lalu dikunci. Transaksi di periode ini tidak bisa diubah lagi.',
 			type: 'warning', showCancelButton: true, confirmButtonColor: '#d33', confirmButtonText: 'Ya, tutup bulan', cancelButtonText: 'Batal',
 			closeOnConfirm: false, showLoaderOnConfirm: true
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(siteurl + 'accounting/tutup_bulan/proses', { kdcab: KDCAB, periode: PERIODE }, null, 'json').done(function (res) {
 				if (res.ok) {
 					swal({ title: 'Berhasil', type: 'success',

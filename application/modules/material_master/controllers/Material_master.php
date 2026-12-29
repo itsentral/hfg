@@ -197,10 +197,9 @@ class Material_master extends Admin_Controller
         'code_lv4' => $code_lv4,
         'nm_material' => $nama,
         'id_gudang' => 1,
-        'kd_gudang' => 'PUS',
+        'kd_gudang' => 'PRO',
         'id_unit' => $id_unit,
         'id_unit_packing' => $id_unit_packing,
-        'kd_gudang' => 'PUS',
         'update_by' => $this->id_user,
         'update_date' => $this->datetime
       ];
