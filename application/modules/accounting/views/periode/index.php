@@ -133,7 +133,8 @@ $(function () {
 			title: 'Refresh periode?',
 			text: 'Periode ' + label + ' menjadi periode aktif. Periode lain di cabang ini ditutup.',
 			type: 'warning', showCancelButton: true, confirmButtonText: 'Ya, proses', cancelButtonText: 'Batal', closeOnConfirm: false
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			var btn = $('#btn-proses').prop('disabled', true);
 			$.post(URL_REFRESH, form.serialize(), null, 'json').done(function (res) {
 				swal({

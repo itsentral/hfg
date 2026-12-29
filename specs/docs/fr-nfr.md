@@ -129,6 +129,10 @@ mock-up sheet with explicit input/database/formula concepts per column.
     Warehouse. Tombol **Select** (satu pack per klik) membuka modal Confirm Pack Scan & Select SPK No. dan memindahkan
     pack PRO ke PRT; proses Unpack Coil tidak berubah. Pilihan No. SPK memuat SPK aktif termasuk Released, kecuali
     yang Production Report-nya sudah final (Closed).
+    Penyesuaian user 2026-12-29 (`input/2026-12-29-request-list-checklist-pack/notes.md`): beberapa pack dapat dicentang
+    (pilihan bertahan antar halaman dan pencarian, maksimal 50 pack) lalu dipindahkan ke PRT sekaligus untuk satu No. SPK.
+    Bila satu pack gagal, tidak ada pack yang dipindahkan dan pack bermasalah ditandai. Tombol **Select** per pack dihapus (keputusan user 2026-12-29);
+    rincian coil per pack tampil di modal konfirmasi.
 - **KW 2 Internal/Supplier, Scrap 7-kategori, breakdown HPP granular, dimensi mesin & employee —
   RESOLVED 2026-09-22.** `input/Rev.1 erd.drawio produksi.drawio` mengonfirmasi field-level baru
   yang belum tercatat di FR/NFR sebelumnya (lihat FR-26 s.d. FR-30 baru di bawah): split field KW

@@ -80,6 +80,34 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
         align-items: center;
     }
 
+    #table-manual-pack tbody tr {
+        cursor: pointer;
+    }
+
+    /* Baris tercentang: biru pastel, teks tetap gelap */
+    #table-manual-pack tbody tr.pack-selected > td {
+        background-color: #d9e8fd !important;
+        box-shadow: none !important;
+        color: #212529 !important;
+    }
+
+    #table-manual-pack tbody tr.pack-selected > td:first-child {
+        box-shadow: inset 4px 0 0 #6ea8fe !important;
+    }
+
+    #table-manual-pack .form-check-input,
+    #table-manual-pack .form-check-input:focus {
+        width: 1.25em;
+        height: 1.25em;
+        border-color: #6c757d;
+    }
+
+    #manual-pack-bar {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+    }
+
     #qr-reader {
         border: none !important;
     }
@@ -183,12 +211,15 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 <!-- Pilih Pack Manual: pack PRO yang siap dipindahkan ke PRT -->
                 <div id="wrap-manual-pack" style="display:none;">
                     <p class="text-muted small mb-2">
-                        Packs in <strong>Production Warehouse (PRO)</strong> that have not been moved to PRT. Click <strong>Select</strong> to choose the SPK No.
+                        Packs in <strong>Production Warehouse (PRO)</strong> that have not been moved to PRT. Check one or more packs, then click <strong>Move Selected to PRT</strong>.
                     </p>
                     <div class="table-responsive">
                         <table id="table-manual-pack" class="table table-bordered table-striped table-hover table-sm align-middle" width="100%">
                             <thead>
                                 <tr>
+                                    <th width="3%" class="text-center">
+                                        <input type="checkbox" class="form-check-input" id="check-all-pack" title="Select all packs on this page" aria-label="Select all packs on this page">
+                                    </th>
                                     <th width="3%" class="text-center">No</th>
                                     <th width="10%" class="text-center">Pack</th>
                                     <th>Material</th>
@@ -198,10 +229,20 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                                     <th width="9%" class="text-end">N.W. Per Roll</th>
                                     <th width="9%" class="text-end">G.W. Total</th>
                                     <th width="9%" class="text-end">G.W. Per Roll</th>
-                                    <th width="8%" class="text-center">Action</th>
                                 </tr>
                             </thead>
                         </table>
+                    </div>
+                    <div id="manual-pack-bar" class="border rounded shadow-sm bg-white p-2 mt-2" style="display:none;">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <strong id="manual-pack-summary"></strong>
+                            <div class="d-flex gap-2">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-clear-pack">Clear</button>
+                                <button type="button" class="btn btn-sm btn-success fw-semibold" id="btn-move-packs">
+                                    Move Selected to PRT <i class="fa fa-arrow-right ms-1"></i>
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             <?php endif; ?>
@@ -215,7 +256,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
         <div class="modal-content">
             <div class="modal-header bg-primary text-white">
                 <h5 class="modal-title" id="modalScanPackSpkLabel">
-                    <i class="fa fa-box-open me-2"></i> Confirm Pack Scan &amp; Select SPK No.
+                    <i class="fa fa-box-open me-2"></i> <span id="modal-pack-title">Confirm Pack Scan &amp; Select SPK No.</span>
                 </h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
@@ -224,7 +265,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 <div class="alert alert-light border mb-3">
                     <div class="row g-2 align-items-center">
                         <div class="col-md-4">
-                            <small class="text-muted d-block">Pack No.</small>
+                            <small class="text-muted d-block" id="modal-pack-label">Pack No.</small>
                             <span class="badge bg-primary fs-6" id="modal-pack-code">-</span>
                         </div>
                         <div class="col-md-4">
@@ -238,8 +279,31 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                     </div>
                 </div>
 
+                <!-- Daftar pack hasil checklist -->
+                <div class="mb-3" id="modal-batch-packs" style="display:none;">
+                    <label class="form-label fw-bold small text-uppercase text-muted mb-1">Selected Packs</label>
+                    <div class="alert alert-danger py-2 mb-2" id="modal-batch-warning" style="display:none;">
+                        Some packs cannot be moved. Remove them with <i class="fa fa-times"></i> to continue.
+                    </div>
+                    <div class="table-responsive" style="max-height: 280px; overflow-y: auto;">
+                        <table class="table table-bordered table-sm mb-0 align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th width="6%" class="text-center">No</th>
+                                    <th width="22%">Pack</th>
+                                    <th>Material</th>
+                                    <th width="8%" class="text-center">Roll</th>
+                                    <th width="18%" class="text-end">N.W. Total (Kg)</th>
+                                    <th width="7%"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="modal-batch-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
                 <!-- Daftar Coil dalam Pack -->
-                <div class="mb-3">
+                <div class="mb-3" id="modal-single-coils">
                     <label class="form-label fw-bold small text-uppercase text-muted mb-1">Coil Details in Pack</label>
                     <div class="table-responsive" style="max-height: 200px; overflow-y: auto;">
                         <table class="table table-bordered table-sm mb-0 align-middle">
@@ -522,18 +586,79 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
         });
 
         // Tab Pilih Pack Manual (hanya ada bila user punya izin Manage)
+        const MAX_PACK_PER_MOVE = <?= (int) Request_list_model::MAX_PACK_PER_MOVE ?>;
         var tableManualPack = null;
+        var selectedPacks = new Map(); // pack_code -> data baris; bertahan saat pindah halaman atau pencarian
+        var failedPacks = new Map(); // pack_code -> alasan pack tidak bisa dipindahkan
+        var packCoils = {}; // pack_code -> rincian coil dari check_packs
+        var isBatchMode = false;
+
+        function formatWeight(value) {
+            return Number(value || 0).toLocaleString('id-ID', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function renderMaterials(materials) {
+            return $.map(materials || [], function(m) {
+                return '<div><b>' + escHtml(m.trade_name || '-') + '</b> <small class="text-muted">(' + escHtml(m.nm_material || '-') + ')</small></div>';
+            }).join('') || '-';
+        }
+
+        function selectedPackTotals() {
+            var totals = {
+                packs: selectedPacks.size,
+                coils: 0,
+                weight: 0
+            };
+            selectedPacks.forEach(function(p) {
+                totals.coils += Number(p.roll_count || 0);
+                totals.weight += Number(p.total_nw || 0);
+            });
+            return totals;
+        }
+
+        // Samakan centangan, baris, dan bar ringkasan dengan isi selectedPacks
+        function syncPackSelection() {
+            var $checks = $('#table-manual-pack .check-pack');
+            $checks.each(function() {
+                var checked = selectedPacks.has($(this).attr('data-pack'));
+                $(this).prop('checked', checked).closest('tr').toggleClass('pack-selected', checked);
+            });
+            var checkedCount = $checks.filter(':checked').length;
+            $('#check-all-pack')
+                .prop('checked', $checks.length > 0 && checkedCount === $checks.length)
+                .prop('indeterminate', checkedCount > 0 && checkedCount < $checks.length);
+
+            var totals = selectedPackTotals();
+            $('#manual-pack-summary').text(totals.packs + ' packs selected | ' + totals.coils + ' coils | ' + formatWeight(totals.weight) + ' Kg');
+            $('#manual-pack-bar').toggle(totals.packs > 0);
+        }
+
+        // Kembalikan false bila batas pack per proses sudah tercapai
+        function togglePack(row, checked) {
+            if (!row) return true;
+            if (!checked) {
+                selectedPacks.delete(row.pack_code);
+            } else if (!selectedPacks.has(row.pack_code)) {
+                if (selectedPacks.size >= MAX_PACK_PER_MOVE) return false;
+                selectedPacks.set(row.pack_code, row);
+            }
+            return true;
+        }
+
+        function warnPackLimit() {
+            playAppSound('scan_error');
+            Swal.fire('Attention', 'A maximum of ' + MAX_PACK_PER_MOVE + ' packs can be moved at once.', 'warning');
+        }
+
         if ($('#table-manual-pack').length) {
             var weightColumn = function(field) {
                 return {
                     data: field,
                     className: 'text-end',
-                    render: function(value) {
-                        return Number(value || 0).toLocaleString('id-ID', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2
-                        });
-                    }
+                    render: formatWeight
                 };
             };
 
@@ -550,7 +675,16 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                         return json.data;
                     }
                 },
+                drawCallback: syncPackSelection,
                 columns: [{
+                        data: 'pack_code',
+                        orderable: false,
+                        className: 'text-center',
+                        render: function(value) {
+                            return '<input type="checkbox" class="form-check-input check-pack" data-pack="' + escAttr(value) + '" aria-label="Select pack ' + escAttr(value) + '">';
+                        }
+                    },
+                    {
                         data: null,
                         orderable: false,
                         className: 'text-center',
@@ -568,11 +702,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                     {
                         data: 'materials',
                         orderable: false,
-                        render: function(materials) {
-                            return $.map(materials || [], function(m) {
-                                return '<div><b>' + escHtml(m.trade_name || '-') + '</b> <small class="text-muted">(' + escHtml(m.nm_material || '-') + ')</small></div>';
-                            }).join('') || '-';
-                        }
+                        render: renderMaterials
                     },
                     {
                         data: 'kode_internal',
@@ -590,25 +720,59 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                     weightColumn('total_nw'),
                     weightColumn('nw_per_roll'),
                     weightColumn('total_gw'),
-                    weightColumn('gw_per_roll'),
-                    {
-                        data: 'pack_code',
-                        orderable: false,
-                        className: 'text-center',
-                        render: function(value) {
-                            return '<button type="button" class="btn btn-sm btn-success text-nowrap btn-pick-pack" data-pack="' + escAttr(value) + '" title="Select pack and choose the SPK No."><i class="fa fa-check me-1"></i> Select</button>';
-                        }
-                    }
+                    weightColumn('gw_per_roll')
                 ],
                 order: [
-                    [1, 'asc']
+                    [2, 'asc']
                 ],
                 pageLength: 10
             });
 
-            $('#table-manual-pack').on('click', '.btn-pick-pack', function() {
-                unlockAudioPlayback();
-                processScanPack(String($(this).attr('data-pack')));
+            $('#table-manual-pack').on('change', '.check-pack', function() {
+                var ok = togglePack(tableManualPack.row($(this).closest('tr')).data(), this.checked);
+                syncPackSelection();
+                if (!ok) warnPackLimit();
+            });
+
+            // Klik di mana saja pada baris ikut mencentang
+            $('#table-manual-pack').on('click', 'tbody tr', function(e) {
+                if ($(e.target).closest('input').length) return;
+                $(this).find('.check-pack').trigger('click');
+            });
+
+            $('#check-all-pack').on('change', function() {
+                var checked = this.checked;
+                var ok = true;
+                tableManualPack.rows().data().toArray().forEach(function(row) {
+                    ok = togglePack(row, checked) && ok;
+                });
+                syncPackSelection();
+                if (!ok) warnPackLimit();
+            });
+
+            $('#btn-clear-pack').on('click', function() {
+                selectedPacks.clear();
+                syncPackSelection();
+            });
+
+            $('#btn-move-packs').on('click', openBatchModal);
+
+            $('#modal-batch-body').on('click', '.btn-toggle-coils', function() {
+                var $detail = $(this).closest('tr').next('.batch-coils').toggle();
+                $(this).attr('aria-expanded', $detail.css('display') !== 'none')
+                    .find('i').toggleClass('fa-chevron-right fa-chevron-down');
+            });
+
+            $('#modal-batch-body').on('click', '.btn-remove-pack', function() {
+                var code = $(this).attr('data-pack');
+                selectedPacks.delete(code);
+                failedPacks.delete(code);
+                syncPackSelection();
+                if (selectedPacks.size) {
+                    renderBatchPacks();
+                } else {
+                    hidePackModal();
+                }
             });
         }
 
@@ -738,7 +902,125 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             });
         }
 
+        // Modal yang sama dipakai untuk scan satu pack dan checklist pack
+        function setModalMode(batch) {
+            isBatchMode = batch;
+            $('#modal-batch-packs').toggle(batch);
+            $('#modal-single-coils').toggle(!batch);
+            $('#modal-pack-title').text(batch ? 'Confirm Pack Transfer & Select SPK No.' : 'Confirm Pack Scan & Select SPK No.');
+            $('#modal-pack-label').text(batch ? 'Selected Packs' : 'Pack No.');
+            resetConfirmButton();
+        }
+
+        function resetConfirmButton() {
+            var label = isBatchMode ? 'Move ' + selectedPacks.size + ' Pack(s) to PRT' : 'Move Pack to PRT';
+            $('#btn-confirm-scan-pack')
+                .prop('disabled', isBatchMode && failedPacks.size > 0)
+                .html('<i class="fa fa-check-circle me-1"></i> ' + label);
+        }
+
+        function setFailedPacks(list) {
+            failedPacks.clear();
+            $.each(list || [], function(_, f) {
+                failedPacks.set(f.pack_code, f.message);
+            });
+        }
+
+        function renderCoilRows(coils) {
+            return $.map(coils || [], function(c, idx) {
+                return '<tr>' +
+                    '<td class="text-center">' + (idx + 1) + '</td>' +
+                    '<td><div class="fw-semibold">' + escHtml(c.nm_material || '-') + '</div><small class="text-muted">' + escHtml(c.id_material || '') + '</small></td>' +
+                    '<td>' + escHtml(c.no_coil || '-') + '</td>' +
+                    '<td><code>' + escHtml(c.kode_internal || '-') + '</code></td>' +
+                    '<td class="text-end">' + formatWeight(c.net_weight) + '</td>' +
+                    '</tr>';
+            }).join('');
+        }
+
+        // Rincian coil dilipat per pack; langsung terbuka bila hanya satu pack yang dipilih
+        function renderBatchCoils(code, open) {
+            var rows = renderCoilRows(packCoils[code]);
+            if (!rows) return '';
+            return '<tr class="batch-coils"' + (open ? '' : ' style="display:none;"') + '><td></td><td colspan="5" class="p-2">' +
+                '<table class="table table-bordered table-sm mb-0 small"><thead class="table-light"><tr>' +
+                '<th width="6%" class="text-center">No</th><th>Material</th><th width="20%">Coil No.</th><th width="24%">Internal Code</th><th width="18%" class="text-end">Net Weight (Kg)</th>' +
+                '</tr></thead><tbody>' + rows + '</tbody></table></td></tr>';
+        }
+
+        function renderBatchPacks() {
+            var totals = selectedPackTotals();
+            $('#modal-pack-code').text(totals.packs + ' Pack(s)');
+            $('#modal-pack-summary').text(totals.coils + ' Coil | ' + formatWeight(totals.weight) + ' Kg');
+
+            // Pack bermasalah ditaruh paling atas supaya langsung terlihat
+            var rows = Array.from(selectedPacks.values()).sort(function(a, b) {
+                return failedPacks.has(b.pack_code) - failedPacks.has(a.pack_code);
+            });
+            var open = rows.length === 1;
+            $('#modal-batch-body').html(rows.map(function(p, idx) {
+                var error = failedPacks.get(p.pack_code);
+                return '<tr' + (error ? ' class="table-danger"' : '') + '>' +
+                    '<td class="text-center">' + (idx + 1) + '</td>' +
+                    '<td class="fw-semibold text-nowrap">' + (packCoils[p.pack_code] ? '<button type="button" class="btn btn-sm btn-link p-0 me-1 btn-toggle-coils" aria-expanded="' + open + '" title="Show/hide coil details" aria-label="Show/hide coil details of ' + escAttr(p.pack_code) + '"><i class="fa ' + (open ? 'fa-chevron-down' : 'fa-chevron-right') + '"></i></button>' : '') + escHtml(p.pack_code) + '</td>' +
+                    '<td>' + renderMaterials(p.materials) + (error ? '<div class="text-danger small fw-semibold">' + escHtml(error) + '</div>' : '') + '</td>' +
+                    '<td class="text-center">' + escHtml(p.roll_count) + '</td>' +
+                    '<td class="text-end">' + formatWeight(p.total_nw) + '</td>' +
+                    '<td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger btn-remove-pack" data-pack="' + escAttr(p.pack_code) + '" title="Remove pack" aria-label="Remove pack ' + escAttr(p.pack_code) + '"><i class="fa fa-times"></i></button></td>' +
+                    '</tr>' + renderBatchCoils(p.pack_code, open);
+            }).join(''));
+            $('#modal-batch-warning').toggle(failedPacks.size > 0);
+            resetConfirmButton();
+        }
+
+        function openBatchModal() {
+            if (!selectedPacks.size || isProcessingScan) return;
+            unlockAudioPlayback();
+            isProcessingScan = true;
+
+            Swal.fire({
+                title: 'Checking Packs...',
+                text: 'Validating the selected packs in WRH. Production 1 (PRO)...',
+                allowOutsideClick: false,
+                didOpen: function() {
+                    Swal.showLoading();
+                }
+            });
+
+            $.ajax({
+                url: BASE_URL + '/check_packs',
+                type: 'POST',
+                data: {
+                    pack_codes: Array.from(selectedPacks.keys())
+                },
+                dataType: 'json',
+                success: function(res) {
+                    Swal.close();
+                    if (res.status == 1) {
+                        packCoils = res.coils || {};
+                        setFailedPacks(res.failed);
+                        setModalMode(true);
+                        renderBatchPacks();
+                        populateSpkSelect(res.spk_list);
+                        playAppSound(failedPacks.size ? 'scan_error' : 'scan_success');
+                        showPackModal();
+                    } else {
+                        playAppSound('scan_error');
+                        Swal.fire('Error', res.message || 'Invalid packs.', 'error');
+                    }
+                },
+                error: function() {
+                    playAppSound('scan_error');
+                    Swal.fire('Error', 'A network error occurred while checking the packs.', 'error');
+                },
+                complete: function() {
+                    isProcessingScan = false;
+                }
+            });
+        }
+
         function populateScanPackModal(pack, coils, spkList) {
+            setModalMode(false);
             $('#modal-pack-code').text(pack.pack_code);
             $('#modal-pack-summary').text(
                 (pack.coil_count || 0) + ' Coil | ' +
@@ -748,21 +1030,11 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 }) + ' Kg'
             );
 
-            var tbodyHtml = '';
-            $.each(coils || [], function(idx, c) {
-                tbodyHtml += '<tr>' +
-                    '<td class="text-center">' + (idx + 1) + '</td>' +
-                    '<td><div class="fw-semibold">' + escHtml(c.nm_material || '-') + '</div><small class="text-muted">' + escHtml(c.id_material || '') + '</small></td>' +
-                    '<td>' + escHtml(c.no_coil || '-') + '</td>' +
-                    '<td><code>' + escHtml(c.kode_internal || '-') + '</code></td>' +
-                    '<td class="text-end">' + Number(c.net_weight || 0).toLocaleString('id-ID', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2
-                    }) + '</td>' +
-                    '</tr>';
-            });
-            $('#modal-pack-coils-body').html(tbodyHtml || '<tr><td colspan="5" class="text-center text-muted">No coils.</td></tr>');
+            $('#modal-pack-coils-body').html(renderCoilRows(coils) || '<tr><td colspan="5" class="text-center text-muted">No coils.</td></tr>');
+            populateSpkSelect(spkList);
+        }
 
+        function populateSpkSelect(spkList) {
             var $select = $('#select-spk-scan');
             if ($select.data('select2')) {
                 $select.select2('destroy');
@@ -790,7 +1062,7 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
             unlockAudioPlayback();
             var spkId = ($('#select-spk-scan').val() || '').trim();
             var spkNo = $('#select-spk-scan option:selected').attr('data-spk');
-            if (!scannedPackCode) {
+            if (isBatchMode ? !selectedPacks.size : !scannedPackCode) {
                 playAppSound('scan_error');
                 Swal.fire('Error', 'Pack data not found, please scan again.', 'error');
                 return;
@@ -801,21 +1073,33 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                 return;
             }
 
+            var batch = isBatchMode;
+            var movedPackCode = scannedPackCode;
             var $btn = $(this);
+            $('.btn-remove-pack').prop('disabled', true);
             $btn.prop('disabled', true).html('<i class="fa fa-spinner fa-spin me-1"></i> Processing...');
 
             $.ajax({
-                url: BASE_URL + '/confirm_scan_pack',
+                url: BASE_URL + (batch ? '/confirm_move_packs' : '/confirm_scan_pack'),
                 type: 'POST',
-                data: {
-                    pack_code: scannedPackCode,
+                data: $.extend({
                     spk_no: spkNo,
                     id_spk: spkId
-                },
+                }, batch ? {
+                    pack_codes: Array.from(selectedPacks.keys())
+                } : {
+                    pack_code: movedPackCode
+                }),
                 dataType: 'json',
                 success: function(res) {
                     if (res.status == 1) {
                         playAppSound('scan_success');
+                        if (batch) {
+                            selectedPacks.clear();
+                        } else {
+                            selectedPacks.delete(movedPackCode);
+                        }
+                        syncPackSelection();
                         hidePackModal();
                         $('#scan-pack-input').val('');
                         if (isDesktopKeyboardDevice()) {
@@ -831,16 +1115,20 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                         if (tableManualPack) tableManualPack.ajax.reload(null, false);
                         Swal.fire({
                             icon: 'success',
-                            title: 'Scan Successful',
+                            title: batch ? 'Transfer Successful' : 'Scan Successful',
                             text: res.message,
                             timer: 1500,
                             showConfirmButton: false
                         });
                     } else {
                         playAppSound('scan_error');
+                        if (batch && (res.failed || []).length) {
+                            setFailedPacks(res.failed);
+                            renderBatchPacks();
+                        }
                         Swal.fire({
                             icon: 'error',
-                            title: 'Scan Failed',
+                            title: batch ? 'Transfer Failed' : 'Scan Failed',
                             text: res.message || 'Failed to process the pack transfer.'
                         });
                     }
@@ -850,7 +1138,8 @@ $ENABLE_MANAGE = has_permission('Request_List.Manage');
                     Swal.fire('Error', 'A network error occurred while confirming the pack.', 'error');
                 },
                 complete: function() {
-                    $btn.prop('disabled', false).html('<i class="fa fa-check-circle me-1"></i> Move Pack to PRT');
+                    $('.btn-remove-pack').prop('disabled', false);
+                    resetConfirmButton();
                 }
             });
         });

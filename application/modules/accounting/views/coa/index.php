@@ -362,7 +362,8 @@ $(function () {
 			text: b.data('no') + ' - ' + b.data('nama') + '\nAkun yang sudah punya saldo atau dipakai di jurnal tidak bisa dihapus.',
 			type: 'warning', showCancelButton: true, confirmButtonColor: '#d33',
 			confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal', closeOnConfirm: false
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(URL.del, { id: b.data('id'), kdcab: KDCAB }, null, 'json').done(function (res) {
 				notify(res.ok, res.ok ? 'Akun ' + res.no_perkiraan + ' dihapus.' : res.message, res.ok);
 			}).fail(function (xhr) { notify(false, failMsg(xhr)); });
@@ -374,7 +375,8 @@ $(function () {
 			title: 'Sinkron ke periode aktif?',
 			text: 'Akun master yang belum ada di acc_coa periode aktif akan disalin. Saldo yang sudah ada tidak berubah.',
 			type: 'info', showCancelButton: true, confirmButtonText: 'Ya, sinkron', cancelButtonText: 'Batal', closeOnConfirm: false
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(URL.sync, { kdcab: KDCAB }, null, 'json').done(function (res) {
 				notify(res.ok, res.ok ? res.added + ' akun ditambahkan ke periode ' + res.periode + '.' : res.message, res.ok && res.added > 0);
 			}).fail(function (xhr) { notify(false, failMsg(xhr)); });

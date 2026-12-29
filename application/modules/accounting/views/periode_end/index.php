@@ -164,7 +164,8 @@ $(function () {
 			text: 'Periode akan diposting ulang dan jurnal selisih kurs dibuat ulang dengan kurs ini.',
 			type: 'warning', showCancelButton: true, confirmButtonText: 'Ya, proses', cancelButtonText: 'Batal',
 			closeOnConfirm: false, showLoaderOnConfirm: true
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(siteurl + 'accounting/periode_end/proses', data, null, 'json').done(function (res) {
 				if (res.ok) {
 					swal({ title: 'Berhasil', type: 'success', text: 'Proses Periode End ' + res.periode + ' sukses.' + (res.nomor ? ' JV ' + res.nomor + '.' : '') });

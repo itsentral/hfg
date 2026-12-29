@@ -233,7 +233,8 @@ $(function () {
 			title: 'Posting saldo ' + PERIODE + '?',
 			text: 'Saldo awal akun induk akan dihitung ulang dari jumlah akun tanpa anak di bawahnya.',
 			type: 'warning', showCancelButton: true, confirmButtonText: 'Ya, posting', cancelButtonText: 'Batal', closeOnConfirm: false
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(siteurl + 'accounting/saldo_awal/posting', { periode: PERIODE, kdcab: KDCAB }, null, 'json').done(function (res) {
 				swal({ title: res.ok ? 'Berhasil' : 'Gagal', text: res.ok ? res.changed + ' akun induk diperbarui.' : res.message, type: res.ok ? 'success' : 'error' },
 					function () { if (res.ok && res.changed > 0) { location.reload(); } });

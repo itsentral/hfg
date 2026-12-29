@@ -271,13 +271,14 @@ $(function () {
 	});
 
 	$('#btn-cancel').on('click', function () {
-		swal({
+		Swal.fire({
 			title: 'Batalkan ' + KODE + ' ' + NOMOR + '?', text: 'Jurnal ' + KODE + ' dihapus dan ' + KODE + ' ditandai batal. Tulis alasan:',
-			type: 'input', showCancelButton: true, confirmButtonColor: '#d33', confirmButtonText: 'Ya, batalkan', cancelButtonText: 'Tidak',
-			closeOnConfirm: false, inputPlaceholder: 'Alasan batal'
-		}, function (alasan) {
-			if (alasan === false) { return false; }
-			if (!$.trim(alasan)) { swal.showInputError('Alasan wajib diisi.'); return false; }
+			icon: 'warning', input: 'text', inputPlaceholder: 'Alasan batal', showCancelButton: true, confirmButtonColor: '#d33',
+			confirmButtonText: 'Ya, batalkan', cancelButtonText: 'Tidak',
+			inputValidator: function (value) { return $.trim(value) ? null : 'Alasan wajib diisi.'; }
+		}).then(function (result) {
+			var alasan = $.trim(result.value);
+			if (!alasan) { return; }
 			$.post(ROUTE + '/batal', { nomor: NOMOR, alasan: alasan, kdcab: KDCAB }, null, 'json').done(function (res) {
 				swal({ title: res.ok ? 'Berhasil' : 'Gagal', text: res.ok ? KODE + ' ' + res.nomor + ' dibatalkan.' : res.message, type: res.ok ? 'success' : 'error' },
 					function () { if (res.ok) { location.href = BACK; } });

@@ -63,7 +63,8 @@ $(function () {
 			text: 'Saldo awal akun laba rugi ' + PERIODE + ' menjadi 0 dan laba (rugi) dipindah ke laba ditahan.',
 			type: 'warning', showCancelButton: true, confirmButtonColor: '#d33', confirmButtonText: 'Ya, proses', cancelButtonText: 'Batal',
 			closeOnConfirm: false, showLoaderOnConfirm: true
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(siteurl + 'accounting/tutup_tahun/proses', { kdcab: KDCAB, periode: PERIODE }, null, 'json').done(function (res) {
 				if (res.ok) {
 					swal({ title: 'Berhasil', type: 'success',
