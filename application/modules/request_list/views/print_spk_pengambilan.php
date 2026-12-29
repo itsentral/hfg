@@ -156,6 +156,12 @@
             background-color: #edf2f7;
         }
 
+        .product-notes {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            vertical-align: top;
+        }
+
         .product-info-value {
             width: 35%;
         }
@@ -289,13 +295,6 @@
                 <td class="info-separator">:</td>
                 <td><span style="text-transform: uppercase; font-weight: bold; color: #2b6cb0;"><?php echo $spk['status']; ?></span></td>
             </tr>
-            <?php if (!empty($spk['catatan'])): ?>
-                <tr>
-                    <td class="info-label">Notes</td>
-                    <td class="info-separator">:</td>
-                    <td><?php echo $spk['catatan']; ?></td>
-                </tr>
-            <?php endif; ?>
         </table>
     </div>
 
@@ -315,6 +314,13 @@
                         <td class="product-info-label">Total Weight</td>
                         <td class="product-info-value"><strong><?php echo number_format((float) $detail['total_weight'], 2); ?> Kg</strong></td>
                     </tr>
+                    <?php $product_notes = trim((string) ($detail['notes'] ?? '')); ?>
+                    <?php if ($product_notes !== ''): ?>
+                        <tr>
+                            <td class="product-info-label">Notes</td>
+                            <td class="product-notes" colspan="3"><?= htmlspecialchars($product_notes, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></td>
+                        </tr>
+                    <?php endif; ?>
                 </table>
 
                 <?php if (!empty($detail['materials'])): ?>

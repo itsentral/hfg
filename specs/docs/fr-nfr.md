@@ -101,6 +101,9 @@ mock-up sheet with explicit input/database/formula concepts per column.
     Penyesuaian 2026-12-22: Print PDF menampilkan Notes yang terisi pada blok produk masing-masing.
     Form Add dan Edit memakai Notes per produk; input Notes header tidak lagi tersedia.
     Catatan header historis yang sudah tersimpan dipertahankan saat Edit.
+    Penyesuaian 2026-12-29 (user): Notes header tidak lagi ditampilkan di Production Report, Request List, maupun
+    Print SPK, dan tidak lagi disimpan. Kolom `tr_spk_material_header.catatan` dibiarkan untuk data lama.
+    Notes per produk juga tampil di form Production Report serta detail dan cetakan SPK pengambilan Request List.
     Tombol Edit di index SPK Material tersedia bagi pengguna dengan izin `Spk_Material.Manage`
     selama status SPK termasuk Material Requested, Material On Load, atau Material Confirmed.
     No. SPK (`spk_no`) diisi manual saat Add dan dapat diubah pada Edit selama SPK belum Released
@@ -307,6 +310,10 @@ Setiap FR nantinya di-decompose jadi satu atau lebih UC (Route 1/2) saat masuk
   desimal** (dibulatkan ke Rupiah penuh). Agar Debit = Kredit tetap terjaga setelah pembulatan, Total COGM =
   jumlah tujuh komponen COGM yang sudah dibulatkan, Total Inventory FG = Total COGM − Loss KW 2 (20%), dan
   Biaya KW 2 20% = Loss KW 2 (20%). Nilai scrap jurnal dibulatkan sebagai total, kemudian nilai persediaan waste dibulatkan dari porsi 40% dan sisa Rupiah dialokasikan ke beban FOH 60%. Posting jurnal harus seimbang.
+  **Direvisi 2026-12-29 (user, `input/2026-12-29-jurnal-produksi-kw2-pembulatan/notes.md`):** (a) baris kredit Cost of Good Manufacture
+  (`5103-01-01`) = Total COGM − Loss KW 2 (20%), sama dengan Total Inventory FG, sehingga kerugian KW 2 menjadi biaya. Kolom `total_cogm` tetap
+  nilai penuh. (b) COGM Material menyerap sisa pembulatan: bahan baku + WIP keluar + selisih − sisa coil − hold − scrap; beda lebih dari Rp4
+  bukan pembulatan dan jurnal tetap ditolak.
 
 ### Field-level baru dari ERD revisi klien (Rev.1) — 2026-09-22
 
