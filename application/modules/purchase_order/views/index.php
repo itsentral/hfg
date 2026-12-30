@@ -199,23 +199,19 @@ $ENABLE_DELETE = has_permission('Purchase_Order.Delete');
 			e.preventDefault();
 			var no_po = $(this).data('no_po');
 			var no_surat = $(this).data('no_surat');
-			swal({
-					title: "Close PO?",
-					text: "Enter reason to close " + no_surat + ":",
-					type: "input",
-					showCancelButton: true,
-					closeOnConfirm: false,
-					animation: "slide-from-top",
-					inputPlaceholder: "Write reason here...",
-					showLoaderOnConfirm: true 
-				},
-				function(inputValue) {
-					if (inputValue === false) return false;
-
-					if (inputValue === "") {
-						swal.showInputError("Close PO reason is required!");
-						return false;
-					}
+			Swal.fire({
+				title: "Close PO?",
+				text: "Enter reason to close " + no_surat + ":",
+				icon: "warning",
+				input: "text",
+				inputPlaceholder: "Write reason here...",
+				showCancelButton: true,
+				inputValidator: function(value) {
+					return $.trim(value) ? null : "Close PO reason is required!";
+				}
+			}).then(function(result) {
+				var inputValue = $.trim(result.value);
+				if (!inputValue) return;
 
 					$.ajax({
 						type: 'POST',

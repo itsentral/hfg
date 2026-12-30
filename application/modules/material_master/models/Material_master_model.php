@@ -408,7 +408,7 @@ class Material_master_model extends CI_Model
                 'nm_material'     => $nama,
                 'trade_name'      => $trade_name,
                 'id_gudang'       => 1,
-                'kd_gudang'       => 'PUS',
+                'kd_gudang'       => 'PRO',
                 'id_unit'         => $id_unit,
                 'id_unit_packing' => $id_packing,
                 'update_by'       => $id_user,

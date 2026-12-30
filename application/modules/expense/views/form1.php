@@ -623,20 +623,18 @@ if (!isset($data->departement)) {
         }
 
         function data_reject() {
-            swal({
-                    title: "Attention",
-                    text: "Berikan alasan penolakan",
-                    type: "input",
-                    showCancelButton: true,
-                    closeOnConfirm: false,
-                    closeOnCancel: true
-                },
-                function(inputValue) {
-                    if (inputValue === false) return false;
-                    if (inputValue === "") {
-                        swal.showInputError("Write your reason");
-                        return false
-                    }
+            Swal.fire({
+                title: "Attention",
+                text: "Berikan alasan penolakan",
+                icon: "warning",
+                input: "text",
+                showCancelButton: true,
+                inputValidator: function(value) {
+                    return $.trim(value) ? null : "Write your reason";
+                }
+            }).then(function(result) {
+                var inputValue = $.trim(result.value);
+                if (!inputValue) return;
 
                     swal({
                             title: "Are you sure?",

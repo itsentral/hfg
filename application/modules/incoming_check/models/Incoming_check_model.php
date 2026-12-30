@@ -493,6 +493,26 @@ class Incoming_check_model extends BF_Model
         );
     }
 
+    /**
+     * Saldo material di gudang Produksi (id_gudang 1). Kode lama 'PUS' masih dikenali
+     * selama datanya belum dikoreksi menjadi 'PRO', supaya tidak terbentuk saldo dobel.
+     */
+    private function _get_production_stock($id_material)
+    {
+        return $this->db
+            ->group_start()
+                ->where('id_material', $id_material)
+                ->or_where('code_lv4', $id_material)
+            ->group_end()
+            ->where('id_gudang', 1)
+            ->where_in('kd_gudang', ['PRO', 'PUS'])
+            ->order_by("kd_gudang = 'PRO'", 'DESC', false)
+            ->order_by('id', 'ASC')
+            ->limit(1)
+            ->get('warehouse_stock')
+            ->row();
+    }
+
     private function _process_check_material(array &$journalLocks)
     {
         $post = $this->input->post();
@@ -522,7 +542,7 @@ class Incoming_check_model extends BF_Model
                     $valid = 2;
                 } else {
                     $qty_awal_stock = 0;
-                    $get_stock = $this->db->select('qty_stock')->get_where('warehouse_stock', ['id_material' => $det_inc['id_material'], 'id_gudang' => 1, 'kd_gudang' => 'PUS'])->row();
+                    $get_stock = $this->_get_production_stock($det_inc['id_material']);
 
                     if (!empty($get_stock)) {
                         $qty_awal_stock = $get_stock->qty_stock;
@@ -589,10 +609,9 @@ class Incoming_check_model extends BF_Model
                 }
             }
 
-            $check_stock = $this->db->get_where('warehouse_stock', ['id_material' => $det_inc['id_material'], 'id_gudang' => '1', 'kd_gudang' => 'PUS'])->num_rows();
-            $get_warehouse_stock = $this->db->get_where('warehouse_stock', ['id_material' => $det_inc['id_material'], 'id_gudang' => '1', 'kd_gudang' => 'PUS'])->row();
+            $get_warehouse_stock = $this->_get_production_stock($det_inc['id_material']);
 
-            if ($check_stock <= 0) {
+            if (!$get_warehouse_stock) {
                 $get_new_incoming_ttl = $this->db->select('SUM(qty_oke) as ttl_new_incoming, harga, total_harga')
                     ->get_where('tr_checked_incoming_detail', [
                         'kode_trans'    => $post['kode_trans'],
@@ -609,7 +628,7 @@ class Incoming_check_model extends BF_Model
                     'id_material'       => $det_inc['id_material'],
                     'nm_product'        => $det_inc['nm_material'],
                     'id_gudang'         => '1',
-                    'kd_gudang'         => 'PUS',
+                    'kd_gudang'         => 'PRO',
                     'incoming'          => $qty_oke,
                     'begining'          => $qty_oke,
                     'qty_stock'         => $qty_oke,
@@ -642,7 +661,7 @@ class Incoming_check_model extends BF_Model
                     'harga_stok'        => $costbook
                 ]);
             } else {
-                $get_stock = $this->db->select('qty_stock, qty_booking, qty_free, harga_beli')->get_where('warehouse_stock', ['id_material' => $det_inc['id_material'], 'id_gudang' => '1', 'kd_gudang' => 'PUS'])->row_array();
+                $get_stock = (array) $get_warehouse_stock;
                 $get_new_incoming_ttl = $this->db->select('SUM(qty_oke) as ttl_new_incoming, harga')
                     ->get_where('tr_checked_incoming_detail', [
                         'kode_trans'    => $post['kode_trans'],
@@ -676,11 +695,7 @@ class Incoming_check_model extends BF_Model
                     'total_nilai'       => $nilai_inventory,
                     'update_by'         => $this->auth->user_id(),
                     'update_date'       => date('Y-m-d H:i:s')
-                ], [
-                    'id_material'       => $det_inc['id_material'],
-                    'id_gudang'         => '1',
-                    'kd_gudang'         => 'PUS'
-                ]);
+                ], ['id' => $get_warehouse_stock->id]);
 
                 $this->db->insert('kartu_stok', [
                     'no_transaksi'      => $post['kode_trans'],

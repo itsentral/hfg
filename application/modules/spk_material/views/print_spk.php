@@ -512,13 +512,6 @@
                 <td class="info-separator">:</td>
                 <td><span style="text-transform: uppercase; font-weight: bold; color: #2b6cb0;"><?php echo $spk['status']; ?></span></td>
             </tr>
-            <?php if (!empty($spk['catatan'])): ?>
-                <tr>
-                    <td class="info-label">Notes</td>
-                    <td class="info-separator">:</td>
-                    <td><?php echo $spk['catatan']; ?></td>
-                </tr>
-            <?php endif; ?>
         </table>
     </div>
 

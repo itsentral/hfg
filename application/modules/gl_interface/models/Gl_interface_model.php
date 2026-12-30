@@ -177,7 +177,8 @@ class Gl_interface_model extends CI_Model
         $totals = $this->db->query('SELECT SUM(ROUND(debet)) AS d, SUM(ROUND(kredit)) AS k,
             MIN(LEAST(debet, kredit)) AS minimum FROM gl_interface_detail WHERE id_gl_interface = ?', [$id])->row();
         if (!$totals || $totals->minimum < 0 || $totals->d <= 0 || $totals->d != $totals->k) {
-            throw new DomainException("Check the amounts and template for $menu / $action. Debit and credit must balance after rounding to rupiah.");
+            throw new DomainException("Check the amounts and template for $menu / $action. Debit and credit must balance after rounding to rupiah."
+                . sprintf(' Debit: %s, credit: %s, difference: %s.', number_format((float) ($totals->d ?? 0)), number_format((float) ($totals->k ?? 0)), number_format((float) ($totals->d ?? 0) - (float) ($totals->k ?? 0))));
         }
         return $id;
     }

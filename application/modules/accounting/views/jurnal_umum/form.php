@@ -216,7 +216,8 @@ $(function () {
 		swal({
 			title: 'Hapus jurnal ' + NOMOR + '?', text: 'Header dan semua baris detail akan dihapus.',
 			type: 'warning', showCancelButton: true, confirmButtonColor: '#d33', confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal', closeOnConfirm: false
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(siteurl + 'accounting/jurnal_umum/delete', { nomor: NOMOR, kdcab: KDCAB }, null, 'json').done(function (res) {
 				swal({ title: res.ok ? 'Berhasil' : 'Gagal', text: res.ok ? 'Jurnal ' + res.nomor + ' dihapus.' : res.message, type: res.ok ? 'success' : 'error' },
 					function () { if (res.ok) { location.href = BACK; } });

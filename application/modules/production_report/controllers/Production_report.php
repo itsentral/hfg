@@ -552,6 +552,9 @@ class Production_report extends Admin_Controller
             // Surplus material (selisih_kg > 0 / selisih_weight_value > 0) adalah PENDAPATAN sehingga harus KREDIT (nominal < 0).
             'selisih_weight_value'  => -1 * (float)($report['selisih_weight_value'] ?? 0),
             'journal_selisih_audit' => -1 * (float)($report['selisih_weight_value'] ?? 0),
+            // Kerugian KW 2 (20%) menjadi biaya, jadi COGM yang dikredit = nilai Finish Good yang masuk persediaan (FR-24).
+            // Kolom total_cogm di laporan tetap nilai penuh.
+            'total_cogm'            => (float)($report['total_cogm'] ?? 0) - (float)($report['cogm_loss_kw2_pc'] ?? 0),
         ]);
         $this->load->model('gl_interface/Gl_interface_model');
         $id_gl = $this->Gl_interface_model->mapped_journal(self::JURNAL_MAPPING_MENU, self::JURNAL_MAPPING_ACTION, $data_source);

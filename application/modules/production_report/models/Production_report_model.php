@@ -36,7 +36,6 @@ class Production_report_model extends CI_Model
             h.tgl_spk,
             h.status,
             h.is_delete,
-            h.catatan,
             COALESCE(SUM(d.target_qty), 0) AS total_target_qty,
             COUNT(d.id) AS total_items,
             GROUP_CONCAT(CONCAT(d.nm_produk_fg, " (", d.target_qty, " pcs)") SEPARATOR ", ") AS produk_fg_summary,
@@ -139,6 +138,7 @@ class Production_report_model extends CI_Model
             d.target_qty,
             d.berat_per_unit,
             d.total_weight,
+            d.notes,
             COALESCE(p.id, d.id_produk_fg) AS id_product_lvl_4,
             p.id AS product_lvl_4_id,
             COALESCE(p.weight, d.berat_per_unit, 0) AS weight_standard,
@@ -1964,6 +1964,9 @@ class Production_report_model extends CI_Model
         return $spk_no;
     }
 
+    /** Batas beda pembulatan jurnal (Rupiah): paling banyak tujuh nilai yang masing-masing meleset 0,5 */
+    const JURNAL_MAX_ROUNDING = 4;
+
     /** Field production_reports yang dipakai template jurnal JV016 (master_oto_jurnal_detail.field) */
     const JURNAL_JV016_FIELDS = [
         'cogm_material', 'cogm_labor_cost_pc', 'cogm_foh_pc', 'cogm_bpp_pc', 'cogm_consumable_pc',
@@ -1978,7 +1981,7 @@ class Production_report_model extends CI_Model
     /**
      * Bulatkan field jurnal JV016 ke Rupiah tanpa desimal.
      * total_cogm = jumlah komponen COGM yang sudah dibulatkan, dan total_inventory_fg = total_cogm - cogm_loss_kw2_pc,
-     * agar sisi Debit (komponen COGM / Inventory FG + KW2) tetap sama dengan Kredit (Total COGM) setelah pembulatan.
+     * agar Debit = Kredit setelah pembulatan. Di jurnal, Total COGM dikredit sebesar total_inventory_fg (lihat controller).
      */
     private function _round_jurnal_fields(array &$h)
     {
@@ -1992,6 +1995,16 @@ class Production_report_model extends CI_Model
         // Round the 40% inventory portion, then allocate the remaining rupiah to the 60% expense.
         if ($scrap_total !== null) {
             $h['biaya_scrap_60'] = $scrap_total - (float) $h['persediaan_waste'];
+        }
+        // COGM Material menyerap sisa pembulatan (FR-24):
+        // bahan baku + WIP keluar + selisih timbang - sisa - hold - scrap.
+        if (isset($h['cogm_material'], $h['persediaan_bahan_baku'])) {
+            $material = $h['persediaan_bahan_baku'] + (float) ($h['wip_manufactur'] ?? 0) + (float) ($h['selisih_weight_value'] ?? 0)
+                - (float) ($h['total_inventory_sisa'] ?? 0) - round((float) ($h['total_inventory_hold'] ?? 0)) - (float) $scrap_total;
+            // Beda yang lebih besar bukan pembulatan: biarkan agar jurnal ditolak, bukan ditutupi.
+            if (abs($material - $h['cogm_material']) <= self::JURNAL_MAX_ROUNDING) {
+                $h['cogm_material'] = $material;
+            }
         }
         $total_cogm = 0.0;
         foreach (['cogm_material', 'cogm_labor_cost_pc', 'cogm_foh_pc', 'cogm_bpp_pc', 'cogm_consumable_pc', 'cogm_biaya_koordinasi_pc', 'cogm_biaya_scrap_pc'] as $f) {

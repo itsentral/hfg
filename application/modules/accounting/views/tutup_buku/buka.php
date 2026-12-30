@@ -100,7 +100,8 @@ $(function () {
 			text: 'Periode ' + p + ' dan semua periode sesudahnya akan dibuka kuncinya. Periode aktif pindah ke ' + p + '.',
 			type: 'warning', showCancelButton: true, confirmButtonColor: '#f39c12', confirmButtonText: 'Ya, buka', cancelButtonText: 'Batal',
 			closeOnConfirm: false, showLoaderOnConfirm: true
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.post(siteurl + 'accounting/buka_periode/proses', { kdcab: KDCAB, periode: p, alasan: a }, null, 'json').done(function (res) {
 				if (res.ok) {
 					swal({ title: 'Berhasil', type: 'success', text: 'Dibuka: ' + res.dibuka.join(', ') + '. Periode aktif sekarang ' + res.periode + '.' },
@@ -116,7 +117,8 @@ $(function () {
 			text: 'Setiap periode diposting ulang lalu dikunci, mulai dari ' + AKTIF + '. Proses bisa memakan waktu beberapa menit.',
 			type: 'warning', showCancelButton: true, confirmButtonColor: '#3c8dbc', confirmButtonText: 'Ya, proses', cancelButtonText: 'Batal',
 			closeOnConfirm: false, showLoaderOnConfirm: true
-		}, function () {
+		}, function (isConfirm) {
+			if (!isConfirm) { return; }
 			$.ajax({ url: siteurl + 'accounting/buka_periode/berurutan', type: 'POST', dataType: 'json', timeout: 600000,
 				data: { kdcab: KDCAB, periode: AKTIF } }).done(function (res) {
 				var done = $.map(res.selesai || [], function (d) { return esc(d.periode) + ' (' + d.transaksi + ' transaksi)'; });

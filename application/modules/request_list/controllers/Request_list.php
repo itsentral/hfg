@@ -1176,13 +1176,13 @@ class Request_list extends Admin_Controller
         $order  = $this->input->get('order');
         $length = (int) $this->input->get('length');
 
-        $col_map = [4 => 'roll_count', 5 => 'total_nw', 6 => 'nw_per_roll', 7 => 'total_gw', 8 => 'gw_per_roll'];
+        $col_map = [5 => 'roll_count', 6 => 'total_nw', 7 => 'nw_per_roll', 8 => 'total_gw', 9 => 'gw_per_roll'];
 
         $res = $this->Request_list_model->get_manual_pack_list(
             is_array($search) ? (string) ($search['value'] ?? '') : '',
             (int) $this->input->get('start'),
             $length > 0 ? min($length, 100) : 10,
-            $col_map[(int) ($order[0]['column'] ?? 1)] ?? 'pack_code',
+            $col_map[(int) ($order[0]['column'] ?? 2)] ?? 'pack_code',
             (string) ($order[0]['dir'] ?? 'asc')
         );
 
@@ -1224,6 +1224,51 @@ class Request_list extends Admin_Controller
             'total_weight' => $res['total_weight'],
             'counts'       => $this->Request_list_model->get_status_counts(),
         ));
+    }
+
+    // Periksa pack hasil checklist di tab "Select Pack Manually"
+    public function check_packs()
+    {
+        $this->auth->restrict($this->managePermission);
+
+        $res = $this->Request_list_model->check_packs_for_move($this->input->post('pack_codes', TRUE));
+        if (empty($res['status'])) {
+            return $this->_json(['status' => 0, 'message' => $res['message']]);
+        }
+        return $this->_json(['status' => 1, 'failed' => $res['failed'], 'coils' => (object) $res['coils'], 'spk_list' => $res['spk_list']]);
+    }
+
+    // Pindahkan pack hasil checklist ke PRT untuk satu SPK (semua berhasil atau tidak sama sekali)
+    public function confirm_move_packs()
+    {
+        $this->auth->restrict($this->managePermission);
+        set_time_limit(300);
+
+        $pack_codes = (array) $this->input->post('pack_codes', TRUE);
+        $spk_no     = trim((string) $this->input->post('spk_no'));
+        $id_spk     = (int) $this->input->post('id_spk');
+        if (!$id_spk) return $this->_json(['status' => 0, 'message' => 'Please select the SPK No. first.']);
+
+        $res = $this->Request_list_model->confirm_packs_to_prt($pack_codes, $spk_no, $this->id_user, $id_spk);
+
+        if (empty($res['status'])) {
+            write_log('Request List', 'Scan Pack', 'Pack transfer failed (' . count($pack_codes) . ' packs -> ' . $spk_no . '): ' . $res['message'], [
+                'pack_codes' => $pack_codes,
+                'spk_no'     => $spk_no,
+                'failed'     => $res['failed'] ?? [],
+            ], null, 0);
+            return $this->_json(['status' => 0, 'message' => $res['message'], 'failed' => $res['failed'] ?? []]);
+        }
+
+        foreach ($res['packs'] as $pack) {
+            write_log('Request List', 'Scan Pack', $pack['message'], $pack['log_payload'], null, 1);
+        }
+
+        return $this->_json([
+            'status'  => 1,
+            'message' => $res['message'],
+            'counts'  => $this->Request_list_model->get_status_counts(),
+        ]);
     }
 
     public function release_spk()

@@ -135,5 +135,92 @@ $model->db = new class($conn) {
 };
 check('Pilihan SPK: Released muncul, Closed tidak', ['RELEASED-DRAFT', 'RELEASED', 'WAITING'], array_column($model->get_scannable_spk_list(), 'spk_no'));
 
+// --- Pemindahan banyak pack: semua berhasil atau tidak sama sekali ---
+$model = new class extends Request_list_model {
+    // Query aslinya diuji di atas; tabel sementara tidak bisa dibaca dua kali dalam satu query.
+    public function get_scannable_spk_list() { return [['id' => 1, 'spk_no' => 'OPEN']]; }
+};
+$model->db = $conn;
+$model->load = new TestLoader();
+$conn->db_debug = false;
+function &get_instance()
+{
+    static $ci;
+    $ci = $ci ?: (object) ['db' => $GLOBALS['conn']];
+    return $ci;
+}
+$tables = ['warehouse', 'warehouse_stock', 'warehouse_stock_per_day', 'warehouse_coil_per_day', 'warehouse_stock_transaction_summary',
+    'warehouse_stock_transaction_detail', 'warehouse_history', 'warehouse_coil_kartu_stok', 'tr_spk_scan_log',
+    'tr_spk_material_header', 'tr_spk_material_detail', 'production_reports'];
+foreach ($tables as $table) {
+    $ddl = $conn->query("SHOW CREATE TABLE `$table`")->row_array()['Create Table'];
+    $ddl = preg_replace('/,\s*CONSTRAINT .*? FOREIGN KEY .*?(?=,?\n)/', '', $ddl);
+    $conn->query(preg_replace('/^CREATE TABLE/', 'CREATE TEMPORARY TABLE', $ddl));
+}
+$conn->query("SET SESSION sql_mode = ''");
+foreach ([[1, 'PRO'], [2, 'PRT']] as $w) {
+    $conn->insert('warehouse', ['id' => $w[0], 'kd_gudang' => $w[1], 'nm_gudang' => $w[1], 'status' => 'Y']);
+}
+// M2 sengaja bersaldo lebih kecil dari berat coil pack 2 (50 Kg).
+foreach (['M1' => 400, 'M2' => 10] as $material => $qty) {
+    $conn->insert('warehouse_stock', ['code_lv4' => $material, 'nm_material' => $material, 'id_gudang' => 1, 'kd_gudang' => 'PRO',
+        'qty_stock' => $qty, 'qty_free' => $qty, 'harga_beli' => 100, 'total_nilai' => $qty * 100]);
+}
+foreach ([1 => 'OPEN', 2 => 'DONE'] as $id => $no) {
+    $conn->insert('tr_spk_material_header', ['id' => $id, 'spk_no' => $no, 'status' => 'Released', 'is_delete' => 0]);
+    $conn->insert('tr_spk_material_detail', ['id' => $id, 'id_spk' => $id, 'spk_no' => $no]);
+}
+$conn->insert('production_reports', ['id_tr_spk_detail' => 2, 'status_draft' => 0]);
+
+function state()
+{
+    global $conn;
+    $out = [];
+    foreach ($conn->query('SELECT pack_code, kd_gudang FROM warehouse_pack WHERE id IN (1, 2) ORDER BY id')->result_array() as $r) {
+        $out[$r['pack_code']] = $r['kd_gudang'];
+    }
+    foreach ($conn->query('SELECT code_lv4, kd_gudang, qty_stock FROM warehouse_stock ORDER BY code_lv4, id')->result_array() as $r) {
+        $out[$r['code_lv4'] . '/' . $r['kd_gudang']] = (float) $r['qty_stock'];
+    }
+    foreach (['warehouse_history', 'warehouse_coil_kartu_stok', 'tr_spk_scan_log'] as $t) {
+        $out[$t] = (int) $conn->count_all($t);
+    }
+    return $out;
+}
+$before = state();
+$P1 = 'PCK-2612-2';
+$P2 = 'PCK-2612-10';
+
+$r = $model->check_packs_for_move([$P1, 'PCK-2612-3', 'PCK-2612-4', 'TIDAK-ADA']);
+check('Pra-cek melaporkan semua pack bermasalah', ['PCK-2612-3', 'PCK-2612-4', 'TIDAK-ADA'], array_column($r['failed'] ?? [], 'pack_code'));
+
+check('Pra-cek membawa rincian coil', [[$P1], ['K1-0', 'K1-1']], [array_keys($r['coils']), array_column($r['coils'][$P1], 'kode_internal')]);
+
+$r = $model->confirm_packs_to_prt([$P1, 'PCK-2612-3', 'PCK-2612-4'], 'OPEN', 9, 1);
+check('Pack bermasalah: semua dilaporkan', [false, ['PCK-2612-3', 'PCK-2612-4']], [$r['status'], array_column($r['failed'], 'pack_code')]);
+check('Pack bermasalah: tidak ada yang berubah', $before, state());
+
+// Pack 10 diproses lebih dulu dan gagal karena saldo; urutan dibalik lewat pack 1 yang sudah berhasil.
+$conn->update('warehouse_pack', ['pack_code' => 'PCK-2612-99'], ['id' => 2]);
+$before = state();
+$r = $model->confirm_packs_to_prt(['PCK-2612-99', $P1], 'OPEN', 9, 1);
+check('Saldo kurang di pack kedua', [false, ['PCK-2612-99']], [$r['status'], array_column($r['failed'], 'pack_code')]);
+check('Pack pertama ikut dibatalkan', $before, state());
+
+check('SPK Closed ditolak', false, $model->confirm_packs_to_prt([$P1], 'DONE', 9, 2)['status']);
+check('Tanpa pack ditolak', 'Select at least 1 pack.', $model->confirm_packs_to_prt(['', []], 'OPEN', 9, 1)['message']);
+check('Lebih dari 50 ditolak', 'A maximum of 50 packs can be moved at once.', $model->confirm_packs_to_prt(range(1, 51), 'OPEN', 9, 1)['message']);
+check('Penolakan tidak mengubah data', $before, state());
+
+$conn->update('warehouse_stock', ['qty_stock' => 50, 'qty_free' => 50, 'total_nilai' => 5000], ['code_lv4' => 'M2']);
+$r = $model->confirm_packs_to_prt([$P1, 'PCK-2612-99', strtolower($P1)], 'OPEN', 9, 1);
+check('Dua pack berhasil, duplikat diabaikan', [true, 2, 3, 450.0], [$r['status'], $r['pack_count'] ?? null, $r['coil_count'] ?? null, (float) ($r['total_weight'] ?? 0)]);
+check('Stok, kartu, dan log', [$P1 => 'PRT', 'PCK-2612-99' => 'PRT', 'M1/PRO' => 0.0, 'M1/PRT' => 400.0, 'M2/PRO' => 0.0, 'M2/PRT' => 50.0,
+    'warehouse_history' => 6, 'warehouse_coil_kartu_stok' => 3, 'tr_spk_scan_log' => 3], state());
+check('Log tiap pack terpisah', [true, false], [isset($r['packs'][1]['log_payload']['detail_changes']['Stock M2 / PRO - qty_stock']),
+    isset($r['packs'][1]['log_payload']['detail_changes']['Stock M1 / PRO - qty_stock'])]);
+$r = $model->confirm_scan_pack_to_prt($P1, 'OPEN', 9, 1);
+check('Scan satu pack: pesan lama tetap', 'Pack ' . $P1 . ' is already in warehouse WRH Production 2 (PRT).', $r['message']);
+
 echo $failed ? "$failed FAILED\n" : "ALL PASSED\n";
 exit($failed ? 1 : 0);

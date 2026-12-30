@@ -2,6 +2,8 @@
 
 class Request_list_model extends BF_Model
 {
+    const MAX_PACK_PER_MOVE = 50;
+
     private $stock_move_error = null;
     private $stock_move_changes = [];
 
@@ -225,7 +227,7 @@ class Request_list_model extends BF_Model
      * @param string $pack_code
      * @return array
      */
-    public function check_pack_for_scan($pack_code)
+    public function check_pack_for_scan($pack_code, $with_spk_list = true)
     {
         $pack_code = trim((string) $pack_code);
         if ($pack_code === '') {
@@ -301,8 +303,8 @@ class Request_list_model extends BF_Model
             $eligible_coils[] = $c;
         }
 
-        $spk_list = $this->get_scannable_spk_list();
-        if (empty($spk_list)) {
+        $spk_list = $with_spk_list ? $this->get_scannable_spk_list() : [];
+        if ($with_spk_list && empty($spk_list)) {
             return ['status' => false, 'message' => 'There is no active SPK to select at this time.'];
         }
 
@@ -403,9 +405,67 @@ class Request_list_model extends BF_Model
     }
 
     /**
-     * Konfirmasi pemindahan seluruh coil aktif dalam pack dari PRO ke PRT
-     * dengan no_trs Kartu Pemakaian Material = $spk_no terpilih.
-     * Catatan: Tidak mengubah tr_spk_material_header.status.
+     * Rapikan daftar No. Pack dari request: buang kosong/duplikat dan batasi jumlahnya.
+     *
+     * @return array ['status' => bool, 'message' => string, 'codes' => string[]]
+     */
+    private function _normalize_pack_codes($pack_codes)
+    {
+        $codes = [];
+        foreach ((array) $pack_codes as $code) {
+            $code = is_scalar($code) ? trim((string) $code) : '';
+            if ($code !== '') {
+                $codes[strtoupper($code)] = $code;
+            }
+        }
+        // Urutan tetap supaya dua user yang memindahkan pack sama tidak saling mengunci (deadlock).
+        ksort($codes, SORT_STRING);
+
+        if (!$codes) {
+            return ['status' => false, 'message' => 'Select at least 1 pack.', 'codes' => []];
+        }
+        if (count($codes) > self::MAX_PACK_PER_MOVE) {
+            return ['status' => false, 'message' => 'A maximum of ' . self::MAX_PACK_PER_MOVE . ' packs can be moved at once.', 'codes' => []];
+        }
+        return ['status' => true, 'message' => '', 'codes' => array_values($codes)];
+    }
+
+    /**
+     * Periksa beberapa pack sebelum modal pemilihan SPK ditampilkan.
+     *
+     * @param string[] $pack_codes
+     * @return array 'failed' berisi [pack_code, message] untuk pack yang tidak bisa dipindahkan; 'coils' berisi rincian coil per pack_code
+     */
+    public function check_packs_for_move($pack_codes)
+    {
+        $input = $this->_normalize_pack_codes($pack_codes);
+        if (!$input['status']) {
+            return ['status' => false, 'message' => $input['message']];
+        }
+
+        $spk_list = $this->get_scannable_spk_list();
+        if (empty($spk_list)) {
+            return ['status' => false, 'message' => 'There is no active SPK to select at this time.'];
+        }
+
+        $failed = [];
+        $coils  = [];
+        $fields = array_flip(['id_material', 'nm_material', 'no_coil', 'kode_internal', 'net_weight']);
+        foreach ($input['codes'] as $code) {
+            $res = $this->check_pack_for_scan($code, false);
+            if (empty($res['status'])) {
+                $failed[] = ['pack_code' => $code, 'message' => $res['message']];
+                continue;
+            }
+            foreach ($res['coils'] as $coil) {
+                $coils[$code][] = array_intersect_key($coil, $fields);
+            }
+        }
+        return ['status' => true, 'failed' => $failed, 'coils' => $coils, 'spk_list' => $spk_list];
+    }
+
+    /**
+     * Konfirmasi pemindahan satu pack dari PRO ke PRT (alur scan).
      *
      * @param string $pack_code
      * @param string $spk_no
@@ -414,18 +474,39 @@ class Request_list_model extends BF_Model
      */
     public function confirm_scan_pack_to_prt($pack_code, $spk_no, $created_by, $id_spk = null)
     {
+        $res = $this->confirm_packs_to_prt([$pack_code], $spk_no, $created_by, $id_spk);
+        if (empty($res['status'])) {
+            return ['status' => false, 'message' => !empty($res['failed']) ? $res['failed'][0]['message'] : $res['message']];
+        }
+        return $res['packs'][0];
+    }
+
+    /**
+     * Konfirmasi pemindahan seluruh coil aktif dalam pack dari PRO ke PRT
+     * dengan no_trs Kartu Pemakaian Material = $spk_no terpilih.
+     * Satu transaksi untuk semua pack: bila satu pack gagal, tidak ada pack yang dipindahkan.
+     * Catatan: Tidak mengubah tr_spk_material_header.status.
+     *
+     * @param string[] $pack_codes
+     * @param string   $spk_no
+     * @param int      $created_by
+     * @return array 'packs' (hasil per pack) bila berhasil; 'failed' ([pack_code, message]) bila ada pack bermasalah
+     */
+    public function confirm_packs_to_prt($pack_codes, $spk_no, $created_by, $id_spk = null)
+    {
         $this->stock_move_error = null;
         $this->stock_move_changes = [];
-        $pack_code = trim((string) $pack_code);
-        $spk_no    = trim((string) $spk_no);
+        $spk_no = trim((string) $spk_no);
 
-        if ($pack_code === '' || $spk_no === '') {
+        $input = $this->_normalize_pack_codes($pack_codes);
+        if (!$input['status']) {
+            return ['status' => false, 'message' => $input['message']];
+        }
+        if ($spk_no === '') {
             return ['status' => false, 'message' => 'Pack No. and SPK No. are required.'];
         }
 
-        $now = date('Y-m-d H:i:s');
         $this->load->helper('coil_kartu_stok');
-
         $this->db->trans_begin();
 
         $spk = $this->get_active_spk_header($spk_no, true, $id_spk);
@@ -450,68 +531,37 @@ class Request_list_model extends BF_Model
             return ['status' => false, 'message' => 'SPK ' . $spk_no . ' is already finished (Done) in the Production Report.'];
         }
 
-        $pack = $this->db->query(
-            "SELECT * FROM warehouse_pack WHERE UPPER(TRIM(pack_code)) = UPPER(?) AND status = 1 LIMIT 1 FOR UPDATE",
-            [$pack_code]
-        )->row_array();
-
-        if (!$pack) {
-            $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'Pack No. "' . $pack_code . '" not found or inactive.'];
-        }
-
-        $pack_kd = strtoupper(trim((string) $pack['kd_gudang']));
-        if ($pack_kd === 'PRT') {
-            $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is already in warehouse WRH Production 2 (PRT).'];
-        }
-        if ($pack_kd !== 'PRO') {
-            $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is in warehouse ' . ($pack_kd ?: '-') . ' (only PRO is accepted).'];
-        }
-
-        $coils = $this->db->query(
-            "SELECT * FROM warehouse_stock_coil WHERE id_pack = ? AND status = 1 ORDER BY id ASC FOR UPDATE",
-            [(int) $pack['id']]
-        )->result_array();
-
-        if (empty($coils)) {
-            $this->db->trans_rollback();
-            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' has no active coils.'];
-        }
-
-        foreach ($coils as $c) {
-            $coil_kd = strtoupper(trim((string) $c['kd_gudang']));
-            $sp      = trim((string) $c['status_proses']);
-            if ($coil_kd !== 'PRO' || in_array($sp, ['in_transit', 'unpacked', 'consumed', 'wip', 'on_hold', 'finish_good'], true)) {
-                $this->db->trans_rollback();
-                return ['status' => false, 'message' => 'Coil ' . $c['no_coil'] . ' in pack ' . $pack['pack_code'] . ' is not in a ready state in the PRO warehouse.'];
+        // Kunci dan validasi semua pack dulu supaya seluruh pack bermasalah dilaporkan sekaligus.
+        $locked = [];
+        $failed = [];
+        foreach ($input['codes'] as $code) {
+            $res = $this->_lock_pack_for_move($code);
+            if (empty($res['status'])) {
+                $failed[] = ['pack_code' => $code, 'message' => $res['message']];
+            } else {
+                $locked[] = $res;
             }
         }
 
-        $old_pack_snapshot = $pack;
-        $moved_coils       = [];
-        $total_weight      = 0.0;
-
-        foreach ($coils as $c) {
-            $res = $this->_move_coil_to_prt((int) $c['id'], $spk_no, (int) $created_by, $spk_no, $id_spk);
-            if ($res === false) {
-                $this->db->trans_rollback();
-                return ['status' => false, 'message' => $this->stock_move_error ?: 'Coil ' . $c['no_coil'] . ' failed to be moved to PRT.'];
+        $packs = [];
+        if (!$failed) {
+            foreach ($locked as $row) {
+                $res = $this->_move_locked_pack($row['pack'], $row['coils'], $spk_no, $id_spk, (int) $created_by);
+                if (empty($res['status'])) {
+                    $failed[] = ['pack_code' => $row['pack']['pack_code'], 'message' => $res['message']];
+                    break;
+                }
+                $packs[] = $res;
             }
+        }
 
-            $moved_coils[] = $c['no_coil'];
-            $total_weight += (float) $c['net_weight'];
-
-            $this->db->insert('tr_spk_scan_log', [
-                'spk_no'      => $spk_no,
-                'id_spk'      => $id_spk,
-                'no_coil'     => !empty($c['no_coil']) ? $c['no_coil'] : $pack['pack_code'],
-                'scan_time'   => $now,
-                'scan_user'   => (int) $created_by,
-                'status_scan' => 'success',
-                'keterangan'  => 'Scan Pack ' . $pack['pack_code'] . ' (' . $c['kode_internal'] . ') PRO -> PRT | No. Trs: ' . $spk_no,
-            ]);
+        if ($failed) {
+            $this->db->trans_rollback();
+            return [
+                'status'  => false,
+                'message' => 'No packs were moved because ' . count($failed) . ' pack(s) cannot be moved.',
+                'failed'  => $failed,
+            ];
         }
 
         if ($this->db->trans_status() === FALSE) {
@@ -521,21 +571,101 @@ class Request_list_model extends BF_Model
 
         $this->db->trans_commit();
 
-        $new_pack_snapshot = array_merge($old_pack_snapshot ?? [], [
-            'id_gudang' => $res['destination_id'],
-            'kd_gudang' => 'PRT',
-        ]);
+        $coil_count   = array_sum(array_column($packs, 'coil_count'));
+        $total_weight = array_sum(array_column($packs, 'total_weight'));
 
         return [
-            'status'      => true,
-            'message'     => 'Pack ' . $pack['pack_code'] . ' (' . count($moved_coils ?? []) . ' coil, ' . number_format((float) $total_weight, 2, '.', ',') . ' Kg) was moved to WRH Production 2 (PRT) for transaction ' . $spk_no . '.',
-            'pack_code'   => $pack['pack_code'],
-            'spk_no'      => $spk_no,
-            'coil_count'  => count($moved_coils ?? []),
-            'total_weight'=> round($total_weight, 3),
-            'log_payload' => [
-                'old' => $old_pack_snapshot,
-                'new' => $new_pack_snapshot,
+            'status'       => true,
+            'message'      => count($packs) . ' pack(s) (' . $coil_count . ' coil, ' . number_format((float) $total_weight, 2, '.', ',') . ' Kg) were moved to WRH Production 2 (PRT) for transaction ' . $spk_no . '.',
+            'spk_no'       => $spk_no,
+            'pack_count'   => count($packs),
+            'coil_count'   => $coil_count,
+            'total_weight' => round($total_weight, 3),
+            'packs'        => $packs,
+        ];
+    }
+
+    /** Kunci pack beserta coil aktifnya dan pastikan siap dipindahkan. Harus di dalam transaksi. */
+    private function _lock_pack_for_move($pack_code)
+    {
+        $pack = $this->db->query(
+            "SELECT * FROM warehouse_pack WHERE UPPER(TRIM(pack_code)) = UPPER(?) AND status = 1 LIMIT 1 FOR UPDATE",
+            [$pack_code]
+        )->row_array();
+
+        if (!$pack) {
+            return ['status' => false, 'message' => 'Pack No. "' . $pack_code . '" not found or inactive.'];
+        }
+
+        $pack_kd = strtoupper(trim((string) $pack['kd_gudang']));
+        if ($pack_kd === 'PRT') {
+            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is already in warehouse WRH Production 2 (PRT).'];
+        }
+        if ($pack_kd !== 'PRO') {
+            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' is in warehouse ' . ($pack_kd ?: '-') . ' (only PRO is accepted).'];
+        }
+
+        $coils = $this->db->query(
+            "SELECT * FROM warehouse_stock_coil WHERE id_pack = ? AND status = 1 ORDER BY id ASC FOR UPDATE",
+            [(int) $pack['id']]
+        )->result_array();
+
+        if (empty($coils)) {
+            return ['status' => false, 'message' => 'Pack ' . $pack['pack_code'] . ' has no active coils.'];
+        }
+
+        foreach ($coils as $c) {
+            $coil_kd = strtoupper(trim((string) $c['kd_gudang']));
+            $sp      = trim((string) $c['status_proses']);
+            if ($coil_kd !== 'PRO' || in_array($sp, ['in_transit', 'unpacked', 'consumed', 'wip', 'on_hold', 'finish_good'], true)) {
+                return ['status' => false, 'message' => 'Coil ' . $c['no_coil'] . ' in pack ' . $pack['pack_code'] . ' is not in a ready state in the PRO warehouse.'];
+            }
+        }
+
+        return ['status' => true, 'pack' => $pack, 'coils' => $coils];
+    }
+
+    /** Pindahkan semua coil dari pack yang sudah dikunci. Rollback menjadi tanggung jawab pemanggil. */
+    private function _move_locked_pack(array $pack, array $coils, $spk_no, $id_spk, $created_by)
+    {
+        $this->stock_move_error   = null;
+        $this->stock_move_changes = [];
+
+        $now          = date('Y-m-d H:i:s');
+        $total_weight = 0.0;
+
+        foreach ($coils as $c) {
+            $res = $this->_move_coil_to_prt((int) $c['id'], $spk_no, $created_by, $spk_no, $id_spk);
+            if ($res === false) {
+                return ['status' => false, 'message' => $this->stock_move_error ?: 'Coil ' . $c['no_coil'] . ' failed to be moved to PRT.'];
+            }
+
+            $total_weight += (float) $c['net_weight'];
+
+            $this->db->insert('tr_spk_scan_log', [
+                'spk_no'      => $spk_no,
+                'id_spk'      => $id_spk,
+                'no_coil'     => !empty($c['no_coil']) ? $c['no_coil'] : $pack['pack_code'],
+                'scan_time'   => $now,
+                'scan_user'   => $created_by,
+                'status_scan' => 'success',
+                'keterangan'  => 'Scan Pack ' . $pack['pack_code'] . ' (' . $c['kode_internal'] . ') PRO -> PRT | No. Trs: ' . $spk_no,
+            ]);
+        }
+
+        return [
+            'status'       => true,
+            'message'      => 'Pack ' . $pack['pack_code'] . ' (' . count($coils) . ' coil, ' . number_format($total_weight, 2, '.', ',') . ' Kg) was moved to WRH Production 2 (PRT) for transaction ' . $spk_no . '.',
+            'pack_code'    => $pack['pack_code'],
+            'spk_no'       => $spk_no,
+            'coil_count'   => count($coils),
+            'total_weight' => round($total_weight, 3),
+            'log_payload'  => [
+                'old' => $pack,
+                'new' => array_merge($pack, [
+                    'id_gudang' => $res['destination_id'],
+                    'kd_gudang' => 'PRT',
+                ]),
                 'detail_changes' => $this->stock_move_changes,
             ],
         ];
