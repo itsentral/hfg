@@ -35,6 +35,11 @@ if (!$init_rows) {
 	#form-mj .select2-container { max-width: 100%; }
 	#form-mj .mj-detail-table { min-width: 1510px; table-layout: fixed; }
 	#form-mj .mj-detail-table th { white-space: nowrap; }
+	#form-mj .mj-drag { cursor: move; padding: 4px; color: #6c757d; }
+	#form-mj .mj-row.ui-sortable-helper { display: table; table-layout: fixed; box-shadow: 0 4px 12px rgba(0, 0, 0, .2); }
+	#form-mj .mj-row.ui-sortable-helper > td { background: #fff; box-shadow: none; }
+	#form-mj .table-responsive { position: relative; }
+	#form-mj .mj-drop-target td { background: #d9e8fd; }
 </style>
 
 <?php if ($kdcab === null) : ?>
@@ -114,7 +119,7 @@ if (!$init_rows) {
 				<table class="table table-bordered table-striped align-middle mj-detail-table mb-0">
 					<thead>
 						<tr>
-							<th scope="col" class="text-center" style="width:52px">No.</th>
+							<th scope="col" class="text-center" style="width:64px">No.</th>
 							<th scope="col" style="width:200px">Nama Tabel</th>
 							<th scope="col" style="width:160px">Nominal IDR</th>
 							<th scope="col" style="width:160px">Nominal Kurs</th>
@@ -123,7 +128,7 @@ if (!$init_rows) {
 							<th scope="col" style="width:220px">No. Perkiraan</th>
 							<th scope="col" style="width:220px">Keterangan</th>
 							<th scope="col" style="width:125px">Posisi</th>
-							<th scope="col" class="text-center" style="width:88px">Opsi</th>
+							<th scope="col" class="text-center" style="width:64px">Opsi</th>
 						</tr>
 					</thead>
 					<tbody id="list-detail"></tbody>
@@ -203,7 +208,7 @@ $(function () {
 				'" value="' + esc(r[field]) + '"' + dis + '>';
 		}
 		var tr = $('<tr class="mj-row">' +
-			'<td class="text-center"><span class="mj-row-title"></span><input type="hidden" class="f-id" value="' + (r.id || 0) + '"></td>' +
+			'<td class="text-center text-nowrap">' + (CAN_SAVE ? '<span class="mj-drag" title="Geser untuk mengubah urutan"><i class="fa fa-bars"></i></span> ' : '') + '<span class="mj-row-title"></span><input type="hidden" class="f-id" value="' + (r.id || 0) + '"></td>' +
 			'<td>' + mappingInput('menu', 'Nama Tabel') +
 				'<small class="text-muted d-block f-column-status" aria-live="polite"></small></td>' +
 			'<td>' + mappingInput('field', 'Nominal IDR') + '</td>' +
@@ -218,7 +223,7 @@ $(function () {
 			'<td><select aria-label="Posisi" class="form-select form-select-sm f-posisi"' + dis + '>' +
 				'<option value="D">Debet</option><option value="K">Kredit</option><option value="otomatis">Otomatis</option></select></td>' +
 			'<td class="text-center text-nowrap">' +
-				(CAN_SAVE ? '<button type="button" class="btn btn-outline-secondary btn-sm btn-up" title="Naikkan baris" aria-label="Naikkan baris"><i class="fa fa-arrow-up"></i></button> <button type="button" class="btn btn-outline-danger btn-sm btn-del" title="Hapus baris" aria-label="Hapus baris"><i class="fa fa-trash"></i></button>' : '') +
+				(CAN_SAVE ? '<button type="button" class="btn btn-outline-danger btn-sm btn-del" title="Hapus baris" aria-label="Hapus baris"><i class="fa fa-trash"></i></button>' : '') +
 			'</td></tr>');
 		$('#list-detail').append(tr);
 		tr.find('.f-posisi').val(r.posisi || 'D');
@@ -270,18 +275,34 @@ $(function () {
 		$('#cnt-k').text('Kredit: ' + k);
 		$('#list-detail .mj-row').each(function (index) {
 			$(this).find('.mj-row-title').text(index + 1);
-			$(this).find('.btn-up').prop('disabled', index === 0);
 		});
 	}
 
 	initSelects($('#form-mj'));
 	$.each(ROWS, function (i, r) { addRow(r); });
 
-	$('#list-detail').on('click', '.btn-up', function () {
-		var tr = $(this).closest('.mj-row');
-		tr.insertBefore(tr.prev());
-		recount();
-	});
+	if (CAN_SAVE) {
+		$('#list-detail').sortable({
+			items: '> .mj-row',
+			handle: '.mj-drag',
+			axis: 'y',
+			containment: 'parent',
+			tolerance: 'pointer',
+			placeholder: 'mj-drop-target',
+			// Kunci lebar sel supaya baris tidak menciut saat digeser.
+			helper: function (e, tr) {
+				tr.children().each(function () { $(this).css('width', $(this).outerWidth()); });
+				return tr;
+			},
+			start: function (e, ui) {
+				ui.placeholder.html('<td colspan="10"></td>').height(ui.item.outerHeight());
+			},
+			stop: function (e, ui) {
+				ui.item.children().css('width', '');
+				recount();
+			}
+		});
+	}
 
 	$('#btn-add-row').on('click', function () { addRow({ id: 0, no: '', posisi: 'D' }); });
 	$('#list-detail').on('change', '.f-posisi', recount);

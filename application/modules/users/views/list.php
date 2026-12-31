@@ -31,7 +31,7 @@ $ENABLE_DELETE  = has_permission('Users.Delete');
 						<th style="width:120px;"><?= lang('users_st_aktif') ?></th>
 
 						<?php if ($ENABLE_MANAGE) : ?>
-							<th style="width:110px;" class="text-end">Action</th>
+							<th style="width:150px;" class="text-end">Action</th>
 						<?php endif; ?>
 					</tr>
 				</thead>
@@ -40,7 +40,7 @@ $ENABLE_DELETE  = has_permission('Users.Delete');
 					<?php foreach ($results as $record) : ?>
 						<tr>
 							<td><?= $numb; ?></td>
-							<td class="fw-semibold"><?= $record->username ?></td>
+							<td class="fw-semibold"><?= html_escape(username_login($record)) ?></td>
 							<td><?= $record->email ?></td>
 							<td><?= $record->nm_lengkap ?></td>
 							<td><?= $record->alamat ?></td>
@@ -54,15 +54,28 @@ $ENABLE_DELETE  = has_permission('Users.Delete');
 								<?php endif; ?>
 							</td>
 
-							<?php if ($ENABLE_MANAGE) : ?>
-								<td class="text-end">
+							<?php if ($ENABLE_MANAGE) :
+								$akun_sendiri = $record->id_user == $this->auth->user_id();
+								$akun_utama   = password_dikecualikan($record);
+							?>
+								<td class="text-end text-nowrap">
+									<?php if ($akun_sendiri || !$akun_utama) : ?>
 									<a class="btn-icon btn-icon-edit"
 										href="<?= site_url('users/setting/edit/' . $record->id_user); ?>"
 										data-bs-toggle="tooltip" data-bs-placement="top" title="Edit User">
 										<i class="ti ti-pencil"></i>
 									</a>
+									<?php endif; ?>
 
-									<?php if ($record->id_user != 1) : ?>
+									<?php if (!$akun_sendiri && !$akun_utama && property_exists($record, 'password_changed_at')) : ?>
+										<button type="button" class="btn-icon btn-icon-view border-0 reset-password"
+											data-id="<?= $record->id_user ?>" data-nama="<?= html_escape($record->nm_lengkap) ?>" data-username="<?= html_escape(username_login($record)) ?>"
+											data-bs-toggle="tooltip" data-bs-placement="top" title="Reset Password" aria-label="Reset Password">
+											<i class="ti ti-key"></i>
+										</button>
+									<?php endif; ?>
+
+									<?php if ($record->id_user != 1 && ($akun_sendiri || !$akun_utama)) : ?>
 										<a class="btn-icon btn-icon-view"
 											href="<?= site_url('users/setting/permission/' . $record->id_user); ?>"
 											data-bs-toggle="tooltip" data-bs-placement="top" title="Edit Permission">
@@ -107,3 +120,4 @@ $ENABLE_DELETE  = has_permission('Users.Delete');
 		tooltipTriggerList.forEach((el) => new bootstrap.Tooltip(el));
 	});
 </script>
+<?php if ($ENABLE_MANAGE) $this->load->view('users/modal_reset_password'); ?>

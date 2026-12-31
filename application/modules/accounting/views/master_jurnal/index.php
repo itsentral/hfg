@@ -31,7 +31,7 @@ $ENABLE_MANAGE = has_permission('Accounting.Manage');
 				foreach ($results as $r) : $no++;
 					$jn = (string) $r->jenis_transaksi; ?>
 					<tr>
-						<td><?= $no ?></td>
+						<td class="text-center"><?= $no ?></td>
 						<td><?= html_escape($r->kode_master_jurnal) ?></td>
 						<td><?= html_escape((string) $r->nama_jurnal) ?></td>
 						<td><?= html_escape((string) $r->keterangan_header) ?></td>

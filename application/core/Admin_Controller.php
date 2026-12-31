@@ -25,6 +25,19 @@ class Admin_Controller extends Base_Controller
         $idt         = $this->identitas_model->find(1);
 
         $this->user_data = $this->auth->userdata();
+        $this->load->helper('akun');
+
+        // Password bawaan: hanya halaman ganti password yang boleh dibuka.
+        if (password_wajib_ganti($this->user_data)
+            && strtolower($this->router->fetch_class() . '/' . $this->router->fetch_method()) !== 'profile/password')
+        {
+            if ($this->input->is_ajax_request())
+            {
+                set_status_header(403);
+                exit('Ganti password dulu sebelum melanjutkan.');
+            }
+            redirect('profile/password');
+        }
 
         $this->form_validation->set_error_delimiters('', '');
 

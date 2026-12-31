@@ -502,9 +502,7 @@ if (!function_exists('get_company_logo')) {
               data-bs-toggle="dropdown" href="#" role="button" aria-haspopup="false" aria-expanded="false">
 
               <img
-                src="<?= (isset($userData->photo) && file_exists('assets/images/users/' . $userData->photo))
-                        ? base_url('assets/images/users/' . $userData->photo)
-                        : base_url('assets/images/male-def.png'); ?>"
+                src="<?= foto_user($userData ?? null); ?>"
                 alt="user-image"
                 class="user-avtar" />
 
@@ -537,14 +535,14 @@ if (!function_exists('get_company_logo')) {
                 <div class="profile-notification-scroll position-relative"
                   style="max-height: calc(100vh - 280px)" data-simplebar="init">
 
-                  <a href="#" class="dropdown-item">
+                  <a href="<?= site_url('profile'); ?>" class="dropdown-item">
                     <i class="ti ti-user"></i>
                     <span>Profile</span>
                   </a>
 
-                  <a href="#" class="dropdown-item">
-                    <i class="ti ti-settings"></i>
-                    <span>Account Settings</span>
+                  <a href="<?= site_url('profile/password'); ?>" class="dropdown-item">
+                    <i class="ti ti-lock"></i>
+                    <span>Ganti Password</span>
                   </a>
 
                   <a href="<?= site_url('users/logout'); ?>" class="dropdown-item text-danger">

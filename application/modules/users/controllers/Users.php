@@ -39,7 +39,7 @@ class Users extends Front_Controller
                 return;
             }
             $username = $this->input->post('username', true);
-            $password = $this->input->post('password', true);
+            $password = $this->input->post('password'); // jangan disaring XSS: simbol di password bisa berubah
             $this->auth->login($username, $password);
         }
 

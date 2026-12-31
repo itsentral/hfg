@@ -73,7 +73,7 @@ class Auth
             redirect('Dashboard');
         }
 
-        $user     = $this->ci->users_model->find_by(array('username' => $username));
+        $user     = $this->ci->users_model->cari_login($username);
 
         // Pesan ambigu bahasa Inggris untuk tampilan user (OWASP - username enumeration prevention)
         $generic_fail_msg = 'Invalid username or password.';
@@ -84,6 +84,9 @@ class Auth
             write_log('Auth', 'Login', 'Gagal login: Username "' . $username . '" tidak ditemukan', ['username' => $username], null, 0);
             return FALSE;
         }
+
+        // Log dan riwayat selalu memakai username awal, bukan username login.
+        $username = $user->username;
 
         if ($user->deleted == 1) {
             $this->ci->template->set_message($generic_fail_msg, 'error');
@@ -100,7 +103,7 @@ class Auth
             return FALSE;
         }
 
-        if (password_verify($password, $user->password)) {
+        if ((string) $password !== '' && password_verify($password, $user->password)) {
             //Buat Session
             $array = array();
             foreach ($user as $key => $usr) {

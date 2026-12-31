@@ -17,7 +17,7 @@
 						class="form-control <?= form_error('username') ? 'is-invalid' : ''; ?>"
 						id="username" name="username"
 						maxlength="45"
-						value="<?= set_value('username', isset($data->username) ? $data->username : ''); ?>"
+						value="<?= set_value('username', isset($data->username) ? username_login($data) : ''); ?>"
 						autofocus />
 				</div>
 				<?= form_error('username', '<div class="invalid-feedback d-block">', '</div>'); ?>
@@ -37,6 +37,12 @@
 				<?= form_error('email', '<div class="invalid-feedback d-block">', '</div>'); ?>
 			</div>
 
+			<?php $akun_sendiri = isset($data->id_user) && $data->id_user == $this->auth->user_id(); ?>
+			<?php if ($akun_sendiri) : ?>
+			<div class="col-12">
+				<small class="text-muted">To change your own password, use <a href="<?= site_url('profile/password') ?>">Profile</a>.</small>
+			</div>
+			<?php else : ?>
 			<!-- Password -->
 			<div class="col-md-6">
 				<label class="form-label fw-semibold"><?= lang('users_password') ?></label>
@@ -45,11 +51,10 @@
 					<input type="password"
 						class="form-control <?= form_error('password') ? 'is-invalid' : ''; ?>"
 						id="password" name="password"
-						maxlength="100"
-						value="<?= set_value('password'); ?>" />
+						maxlength="72" autocomplete="new-password" />
 				</div>
 				<?= form_error('password', '<div class="invalid-feedback d-block">', '</div>'); ?>
-				<small class="text-muted d-block mt-1">Leave blank if you do not want to change the password (when editing).</small>
+				<small class="text-muted d-block mt-1">Min. 8 characters with uppercase, lowercase, number, and symbol. The user must change it at the next login.<?= isset($data->id_user) ? ' Leave blank to keep the current password.' : '' ?></small>
 			</div>
 
 			<!-- Re Password -->
@@ -60,11 +65,11 @@
 					<input type="password"
 						class="form-control <?= form_error('re-password') ? 'is-invalid' : ''; ?>"
 						id="re-password" name="re-password"
-						maxlength="100"
-						value="<?= set_value('re-password'); ?>" />
+						maxlength="72" autocomplete="new-password" />
 				</div>
 				<?= form_error('re-password', '<div class="invalid-feedback d-block">', '</div>'); ?>
 			</div>
+			<?php endif; ?>
 
 			<!-- Nama Lengkap -->
 			<div class="col-md-6">
@@ -130,10 +135,10 @@
 				<label class="form-label fw-semibold"><b>Department</b></label>
 
 				<?php
-				$deptid = (!empty($data->department_id)) ? $data->department_id : 0;
-				$departmentx[0] = 'Select An Department';
+				$deptid = $this->input->post('department_id') ?: (!empty($data->department_id) ? $data->department_id : '');
+				$departmentx[''] = 'Select An Department';
 				foreach ($department as $key => $value) {
-					$departmentx[(string) ($value['id'] ?? '')] = strtoupper((string) $value['nama']);
+					$departmentx[(string) ($value['id'] ?? '')] = strtoupper((string) $value['nama']) . (empty($value['deleted_date']) ? '' : ' (INACTIVE)');
 				}
 				?>
 
@@ -143,7 +148,7 @@
 						'department_id',
 						$departmentx,
 						$deptid,
-						array('id' => 'department_id', 'class' => 'form-select', 'required' => 'required')
+						array('id' => 'department_id', 'class' => 'form-select') + (isset($data->id_user) ? array() : array('required' => 'required'))
 					); ?>
 				</div>
 			</div>
@@ -169,7 +174,7 @@
 					<select name="kdcab" id="kdcab" class="form-select">
 						<option value="">Select Branch</option>
 						<?php
-						foreach ($cabang as $k => $v) {
+						foreach (!empty($cabang) ? $cabang : array() as $k => $v) {
 							$selected = '';
 							if (isset($data->kdcab) && $v->kdcab == $data->kdcab) {
 								$selected = 'selected="selected"';

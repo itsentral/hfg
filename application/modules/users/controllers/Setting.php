@@ -49,7 +49,10 @@ class Setting extends Admin_Controller
                 $result = FALSE;
                 $sukses = 0;
                 foreach ($checked as $pid) {
-                    $result      = $this->users_model->delete($pid);
+                    $lama = $this->users_model->find((int) $pid);
+                    // Akun utama dan akun sendiri tidak bisa dihapus dari sini.
+                    $result = $lama && !password_dikecualikan($lama) && $lama->id_user != $this->auth->user_id()
+                        && $this->users_model->delete((int) $pid);
 
                     if ($result) {
                         $keterangan = "SUKSES, hapus data user dengan ID : " . $pid;
@@ -67,10 +70,11 @@ class Setting extends Admin_Controller
                     $sql            = $this->db->last_query();
 
                     simpan_aktifitas($nm_hak_akses, $kode_universal, $keterangan, $jumlah, $sql, $status);
+                    write_log('Users', 'Delete', 'Hapus user ' . ($result ? 'success' : 'failed') . ': ' . ($lama ? $lama->username : 'ID ' . (int) $pid), null, '', $status);
                 }
 
-                if ($result) {
-                    $this->template->set_message(count($sukses ?? []) . ' ' . lang('users_del_success') . '.', 'success');
+                if ($sukses > 0) {
+                    $this->template->set_message($sukses . ' ' . lang('users_del_success') . '.', 'success');
                 } else {
                     $this->template->set_message(lang('users_del_fail') . $this->users_model->error, 'error');
                 }
@@ -103,6 +107,7 @@ class Setting extends Admin_Controller
                     OR `users`.`alamat` LIKE '%$search2%' ESCAPE '!'
                     OR `users`.`kota` LIKE '%$search2%' ESCAPE '!'
                     OR `users`.`hp` LIKE '%$search2%' ESCAPE '!'
+                    OR `users`.`{$this->users_model->kolom_login()}` LIKE '%$search2%' ESCAPE '!'
                    )";
 
         $total = $this->users_model
@@ -125,7 +130,7 @@ class Setting extends Admin_Controller
             ->order_by('nm_lengkap', 'ASC')
             ->limit($limit, $offset)->find_all();
         history("View users");
-        $this->template->set('results', $data);
+        $this->template->set('results', $data ?: []);
         $this->template->set('search', $search);
 
         $this->template->title(lang('users_manage_title'));
@@ -162,6 +167,8 @@ class Setting extends Admin_Controller
             redirect('users/setting');
         }
 
+        $this->batasi_akun_utama($id);
+
         if (isset($_POST['save'])) {
             if ($this->save_user("update", $id)) {
                 $this->template->set_message(lang('users_edit_success'), 'success');
@@ -178,14 +185,84 @@ class Setting extends Admin_Controller
             }
         }
 
-        //$cabang = $this->Cabang_model->find_all();
-        //$this->template->set('cabang', $cabang);
-        $department = $this->db->get_where('ms_department', array('deleted_date' => NULL))->result_array();
+        $this->template->set('cabang', $this->Cabang_model->find_all());
+        // Departemen lama tetap ditampilkan walau sudah dihapus dari master, supaya tidak hilang saat disimpan.
+        $department = $this->db->where('deleted_date', NULL)->or_where('id', (string) $data->department_id)->get('ms_department')->result_array();
         $this->template->set('department', $department);
         $this->template->set('data', $data);
         $this->template->title(lang('users_edit_title'));
         $this->template->page_icon('fa fa-user');
         $this->template->render('users_form');
+    }
+
+    /** Akun utama hanya boleh diubah oleh pemiliknya, dan user harus ada. */
+    private function batasi_akun_utama($id)
+    {
+        $user = $this->users_model->find((int) $id);
+        if (!$user) {
+            $this->template->set_message(lang('users_invalid_id'), 'error');
+            redirect('users/setting');
+        }
+        if (password_dikecualikan($user) && $user->id_user != $this->auth->user_id()) {
+            $this->template->set_message('Akun ini hanya bisa diubah oleh pemiliknya.', 'error');
+            redirect('users/setting');
+        }
+    }
+
+    public function reset_password()
+    {
+        if ($this->input->method() !== 'post' || !$this->input->is_ajax_request()) {
+            redirect('users/setting');
+        }
+        if (!has_permission($this->managePermission)) {
+            return $this->jawab_reset(FALSE, 'Anda tidak punya izin untuk me-reset password.');
+        }
+
+        $user = $this->users_model->find((int) $this->input->post('id_user'));
+        if (!$user || $user->deleted == 1) {
+            return $this->jawab_reset(FALSE, 'User tidak ditemukan.');
+        }
+        if ($alasan = $this->alasan_tidak_bisa_reset($user)) {
+            return $this->jawab_reset(FALSE, $alasan);
+        }
+
+        $huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; // tanpa 0 O 1 l I yang mirip
+        do {
+            $password = '';
+            for ($i = 0; $i < 12; $i++) {
+                $password .= $i === 6 ? '@#%!*'[random_int(0, 4)] : $huruf[random_int(0, strlen($huruf) - 1)];
+            }
+        } while (password_kurang($password));
+
+        $sukses = $this->users_model->ganti_password($user->id_user, $password, TRUE);
+        // Parameter SQL dikosongkan supaya hash password tidak ikut tercatat.
+        write_log('Users', 'Reset Password', 'Reset password user ' . ($sukses ? 'success' : 'failed') . ': ' . $user->username . ' (ID ' . $user->id_user . ') oleh ' . $this->auth->user_name(), null, '', $sukses ? 1 : 0);
+
+        if (!$sukses) {
+            return $this->jawab_reset(FALSE, 'Password gagal di-reset. Silakan coba lagi.');
+        }
+        return $this->jawab_reset(TRUE, '', $password);
+    }
+
+    private function alasan_tidak_bisa_reset($user)
+    {
+        if (!property_exists($user, 'password_changed_at')) {
+            return 'Reset password belum aktif di database ini.';
+        }
+        if (password_dikecualikan($user)) {
+            return 'Password akun ini hanya bisa diganti lewat menu Profile.';
+        }
+        if ($user->id_user == $this->auth->user_id()) {
+            return 'Untuk akun Anda sendiri, ganti password lewat menu Profile.';
+        }
+        return '';
+    }
+
+    private function jawab_reset($sukses, $pesan, $password = NULL)
+    {
+        $this->output->set_header('Cache-Control: no-store')
+            ->set_content_type('application/json')
+            ->set_output(json_encode(array('sukses' => $sukses, 'pesan' => $pesan, 'password' => $password)));
     }
 
     public function permission($id = 0)
@@ -196,6 +273,8 @@ class Setting extends Admin_Controller
             $this->template->set_message(lang('users_invalid_id'), 'error');
             redirect('users/setting');
         }
+
+        $this->batasi_akun_utama($id);
 
         if (isset($_POST['save'])) {
             if ($this->save_permission($id)) {
@@ -322,29 +401,24 @@ class Setting extends Admin_Controller
 
     protected function save_user($type = 'insert', $id = 0)
     {
-        if ($type == "insert") {
-
-            $extra_rule = "|unique[users.username]";
-            $rule_email = "|unique[users.email]";
-        } else {
-            $_POST['id_user'] = $id;
-            $extra_rule = "|unique[users.username, users.id_user]";
-            $rule_email = "|unique[users.email, users.id_user]";
+        $baru = $type == 'insert';
+        $lama = NULL;
+        if (!$baru) {
+            $_POST['id_user'] = $id; // dipakai aturan unique
+            $lama = $this->users_model->find($id);
         }
 
-        $this->form_validation->set_rules('username', 'lang:users_username', 'required' . $extra_rule);
-        if ($type == "insert") {
+        $username   = trim((string) $this->input->post('username'));
+        $password   = (string) $this->input->post('password');
+        $isi_password = $password !== '' || (string) $this->input->post('re-password') !== '';
+
+        $this->form_validation->set_rules('username', 'lang:users_username', 'trim|required|max_length[45]');
+        if ($baru || $isi_password) {
             $this->form_validation->set_rules('password', 'lang:users_password', 'required');
             $this->form_validation->set_rules('re-password', 'lang:users_repassword', 'required|matches[password]');
-        } else {
-            if (!empty($_POST['password'])) {
-                $extra_rule = "|unique[users.username]";
-                $this->form_validation->set_rules('password', 'lang:users_password', 'required');
-                $this->form_validation->set_rules('re-password', 'lang:users_repassword', 'required|matches[password]');
-            }
         }
 
-        $this->form_validation->set_rules('email', 'lang:users_email', 'required|valid_email' . $rule_email);
+        $this->form_validation->set_rules('email', 'lang:users_email', 'required|valid_email|unique[users.email' . ($baru ? '' : ',users.id_user') . ']');
         $this->form_validation->set_rules('nm_lengkap', 'lang:users_nm_lengkap', 'required');
         $this->form_validation->set_rules('alamat', 'lang:users_alamat', 'required');
         $this->form_validation->set_rules('kota', 'lang:users_kota', 'required');
@@ -356,104 +430,78 @@ class Setting extends Admin_Controller
             return FALSE;
         }
 
-        $username   = $this->input->post('username');
-        $password   = $this->input->post('password');
-        $email      = $this->input->post('email');
-        $nm_lengkap = $this->input->post('nm_lengkap');
-        $alamat     = $this->input->post('alamat');
-        $kota       = $this->input->post('kota');
-        $hp         = $this->input->post('hp');
-        $st_aktif   = $this->input->post('st_aktif');
-        $kdcab      = $this->input->post('kdcab');
-        $department_id    = $this->input->post('department_id');
+        $pesan = '';
+        if ($baru || $username !== username_login($lama)) {
+            if (!preg_match('/^[A-Za-z0-9._-]{3,45}$/', $username)) {
+                $pesan = 'Username harus 3 sampai 45 karakter: huruf, angka, titik, garis bawah, atau strip, tanpa spasi.';
+            } elseif ($this->users_model->username_terpakai($username, $id)) {
+                $pesan = 'Username sudah dipakai user lain.';
+            }
+        }
+        if ($pesan === '' && $isi_password) {
+            // Password sendiri diganti lewat Profile, karena di sana password sekarang diperiksa.
+            $pesan = !$baru && $id == $this->auth->user_id()
+                ? 'Untuk akun Anda sendiri, ganti password lewat menu Profile.'
+                : password_masalah($password, array($username, $baru ? '' : $lama->username));
+        }
+        if ($pesan !== '') {
+            $this->template->set_message($pesan, 'error');
+            return FALSE;
+        }
 
-        /**
-         * This code will benchmark your server to determine how high of a cost you can
-         * afford. You want to set the highest cost that you can without slowing down
-         * you server too much. 8-10 is a good baseline, and more is good if your servers
-         * are fast enough. The code below aims for ≤ 50 milliseconds stretching time,
-         * which is a good baseline for systems handling interactive logins.
-         */
-        $timeTarget = 0.05; // 50 milliseconds
+        $data = array(
+            'email'      => $this->input->post('email'),
+            'nm_lengkap' => $this->input->post('nm_lengkap'),
+            'alamat'     => $this->input->post('alamat'),
+            'kota'       => $this->input->post('kota'),
+            'hp'         => $this->input->post('hp'),
+            'st_aktif'   => $this->input->post('st_aktif'),
+        );
+        // Kosong berarti tidak dipilih, jadi nilai lama dibiarkan.
+        foreach (array('kdcab', 'department_id') as $kolom) {
+            $nilai = (string) $this->input->post($kolom);
+            if ($baru || $nilai !== '') {
+                $data[$kolom] = $nilai;
+            }
+        }
+        // users.username adalah kunci data transaksi: hanya diisi saat user dibuat.
+        $kolom_login = $this->users_model->kolom_login();
+        $data[$kolom_login] = $username;
 
-        $cost = 8;
-        do {
-            $cost++;
-            $start = microtime(true);
-            password_hash("test", PASSWORD_BCRYPT, ["cost" => $cost]);
-            $end = microtime(true);
-        } while (($end - $start) < $timeTarget);
-        //End finding cost
+        if ($baru) {
+            $data['username'] = $username;
+            $data['password'] = $this->users_model->hash_password($password);
+            $data['ip']       = $this->input->ip_address();
 
-        $options = [
-            'cost' => $cost,
-            'salt' => bin2hex(openssl_random_pseudo_bytes(22))
-        ];
-
-        $password = password_hash($password, PASSWORD_BCRYPT, $options);
-
-        if ($type == 'insert') {
-            $data_insert = array(
-                'username' => $username,
-                'password' => $password,
-                'email'    => $email,
-                'nm_lengkap' => $nm_lengkap,
-                'alamat'   => $alamat,
-                'kota'     => $kota,
-                'hp'       => $hp,
-                'ip'        => $this->input->ip_address(),
-                'st_aktif' => $st_aktif,
-                'kdcab'     => $kdcab,
-                'department_id'    => $department_id
-            );
-
-            $result = $this->users_model->insert($data_insert);
-
-            if ($result) {
-                //Get Default user group
-                $dt_group = $this->groups_model->find_by(array('st_default' => 1));
-                if ($dt_group) {
-                    $id_group = $dt_group->id_group;
-
-                    $insert_group = array(
-                        'id_user' => $result,
-                        'id_group' => $id_group
-                    );
-
-                    $this->user_groups_model->insert($insert_group);
-                }
-
-                return TRUE;
-            } else {
+            $result = $this->users_model->insert($data);
+            write_log('Users', 'Add', 'Tambah user ' . ($result ? 'success' : 'failed') . ': ' . $username, array('user_baru' => $data), '', $result ? 1 : 0);
+            if (!$result) {
                 $this->template->set_message(lang('users_create_fail') . $this->users_model->error, 'error');
                 return FALSE;
             }
-        } else {
-            $data_insert = array(
-                'username' => $username,
-                'email'    => $email,
-                'nm_lengkap' => $nm_lengkap,
-                'alamat'   => $alamat,
-                'kota'     => $kota,
-                'hp'       => $hp,
-                'ip'        => $this->input->ip_address(),
-                'st_aktif' => $st_aktif,
-                'kdcab'     => $kdcab,
-                'department_id'    => $department_id
-            );
-            if (isset($_POST['password'])) {
-                $data_insert['password'] = $password;
-            }
 
-            $result = $this->users_model->update($id, $data_insert);
-
-            if ($result) {
-                return TRUE;
-            } else {
-                $this->template->set_message(lang('users_edit_fail') . $this->users_model->error, 'error');
-                return FALSE;
+            //Get Default user group
+            $dt_group = $this->groups_model->find_by(array('st_default' => 1));
+            if ($dt_group) {
+                $this->user_groups_model->insert(array('id_user' => $result, 'id_group' => $dt_group->id_group));
             }
+            return TRUE;
         }
+
+        $this->db->trans_start();
+        $result = $this->users_model->update($id, $data);
+        if ($result && $isi_password) {
+            $result = $this->users_model->ganti_password($id, $password, TRUE);
+        }
+        $this->db->trans_complete();
+        $result = $result && $this->db->trans_status();
+
+        $sebelum = array_intersect_key((array) $lama, $data);
+        write_log('Users', 'Edit', 'Update user ' . ($result ? 'success' : 'failed') . ': ' . $lama->username . ($isi_password ? ' (password diganti admin)' : ''), array('old' => $sebelum, 'new' => array_merge($sebelum, $data)), '', $result ? 1 : 0);
+        if (!$result) {
+            $this->template->set_message(lang('users_edit_fail') . $this->users_model->error, 'error');
+        }
+        return $result;
     }
 
     public function default_select($val)
