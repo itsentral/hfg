@@ -6,7 +6,7 @@
  * This is controller for Purchase Order
  */
 
-class Jurnal_nomor extends CI_Controller {
+class Jurnal_nomor extends Admin_Controller {
 
     
     public function __construct()

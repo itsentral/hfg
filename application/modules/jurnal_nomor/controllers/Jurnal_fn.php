@@ -6,7 +6,7 @@
  * This is controller for Purchase Order
  */
 
-class Jurnal_fn extends CI_Controller
+class Jurnal_fn extends Admin_Controller
 {
 
 

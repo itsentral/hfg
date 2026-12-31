@@ -2533,4 +2533,21 @@
       </root>
     </mxGraphModel>
   </diagram>
+  <diagram id="akun-password" name="Akun dan Password">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1169" pageHeight="827">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="users" value="&lt;b&gt;users&lt;/b&gt;&lt;hr&gt;id_user INT PK&lt;br&gt;username VARCHAR(45)&lt;br&gt;login_name VARCHAR(45) UNIQUE&lt;br&gt;password VARCHAR(100)&lt;br&gt;password_changed_at DATETIME&lt;br&gt;email VARCHAR(100)&lt;br&gt;nm_lengkap VARCHAR(100)&lt;br&gt;alamat VARCHAR(255)&lt;br&gt;kota VARCHAR(20)&lt;br&gt;hp VARCHAR(20)&lt;br&gt;kdcab VARCHAR(10)&lt;br&gt;work_location VARCHAR(100)&lt;br&gt;group_id VARCHAR(100)&lt;br&gt;ip VARCHAR(45)&lt;br&gt;login_terakhir DATETIME&lt;br&gt;st_aktif TINYINT(1)&lt;br&gt;photo VARCHAR(255)&lt;br&gt;created_on DATETIME&lt;br&gt;deleted TINYINT(1)&lt;br&gt;department_id VARCHAR(50)&lt;br&gt;employee_id VARCHAR(255)" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="80" y="80" width="310" height="390" as="geometry"/>
+        </mxCell>
+        <mxCell id="user_password_history" value="&lt;b&gt;user_password_history&lt;/b&gt;&lt;hr&gt;id INT PK&lt;br&gt;id_user INT FK&lt;br&gt;password VARCHAR(100)&lt;br&gt;created_on DATETIME" style="rounded=0;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacing=10;" vertex="1" parent="1">
+          <mxGeometry x="520" y="80" width="280" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="users_history_ref" value="1 : N" style="html=1;endArrow=ERmany;startArrow=ERone;" edge="1" parent="1" source="users" target="user_password_history">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
 </mxfile>

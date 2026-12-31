@@ -1436,6 +1436,18 @@ Jawaban user atas OQ-S1–OQ-S10 tercatat apa adanya di `input/Production Planni
   Supplier); saat setuju pilih supplier yang ada atau buat baru. (b) "Kode Internal Material" pada kode FG baru = kode internal material dasar produk
   (contoh `DEBDA0319-T1`)? ▶ Ya (FR-116, FR-125).
 
+### Akun: Profile dan Password (permintaan user 2026-12-31)
+
+- **FR-126** — **Wajib ganti password bawaan.** User dengan `users.password_changed_at` kosong (password bawaan, user baru buatan admin, hasil reset admin) hanya bisa membuka
+  halaman ganti password; menu lain dialihkan dan request AJAX dijawab 403. Akun utama (`username` = `admin`) dikecualikan, bukan seluruh grup admin.
+- **FR-127** — **Syarat password.** Minimal 8 karakter dengan huruf besar, huruf kecil, angka, dan simbol; tidak sama dengan username maupun 3 password terakhir
+  (`user_password_history`); password sekarang harus benar. Diperiksa di browser dan di server.
+- **FR-128** — **Pengingat 3 bulan.** Kartu di dashboard bila `password_changed_at` sudah 3 bulan atau lebih; tidak memaksa dan bisa ditutup.
+- **FR-129** — **Menu Profile.** User mengubah `email`, `hp`, `alamat`, `kota`, `photo`, `login_name`, dan password miliknya. Login memakai `users.login_name`;
+  `users.username` tetap kunci data transaksi dan tidak pernah diubah. Nama lengkap, grup, status, cabang, dan departemen hanya diubah admin.
+- **FR-130** — **Reset password oleh admin.** Pemegang `Users.Manage` membuat password sementara acak yang tampil sekali; user wajib menggantinya saat login. Tidak berlaku
+  untuk akun utama dan akun sendiri. Setiap reset tercatat di Activity Log tanpa password. Akun utama hanya bisa diubah oleh pemiliknya.
+
 ## NFR — Non-Functional Requirements
 
 Setiap NFR dicatat dengan fit criterion terukur (Volere). Yang belum bisa diberi angka pasti
@@ -1685,3 +1697,6 @@ FR-49, NFR-09 disesuaikan.
 **Pembaruan 2026-12-23 (varian BOM ikut coil aktual).** Permintaan user, disetujui
 (`input/2026-12-23-varian-bom-ikut-coil-aktual/notes.md`): varian BOM tiap item Laporan Produksi ditentukan dari material coil
 aktual pada BOM produk item itu, bukan dari varian SPK. FR-48 dan FR-74 disesuaikan.
+
+**Pembaruan 2026-12-31 (Profile dan password).** Permintaan user, disetujui: FR-126–FR-130 ditambahkan. Kolom baru `users.login_name` dan
+`users.password_changed_at` serta tabel `user_password_history` ada di `erd-revisi.drawio` halaman "Akun dan Password".
